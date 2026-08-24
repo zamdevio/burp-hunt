@@ -1,0 +1,28 @@
+# Machine RoE for Burp MCP — edit hosts before sending traffic.
+# Human narrative: docs/scope.md
+project: _template
+version: 1
+
+hosts:
+  allow:
+    - example.com
+    # - api.example.com
+  deny: []
+
+actions:
+  passive: true
+  replay: true
+  mutate: false
+  active_scan: false
+  destructive: false
+
+limits:
+  max_response_bytes: 1048576
+  max_requests_per_minute: 30
+
+destructive:
+  require_env: BURP_ALLOW_DESTRUCTIVE
+  http: []
+
+logging:
+  audit_subdir: logs/burp-mcp

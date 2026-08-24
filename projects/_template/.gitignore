@@ -1,0 +1,18 @@
+# Secrets — never commit real credentials
+config/secrets.env
+config/*.local
+.env
+.env.*
+
+# Auth sessions (cookies, tokens, login JSON)
+sessions/
+
+# Script run evidence — local only (regeneratable via project scripts)
+logs/**
+!logs/README.md
+
+# LFI / extraction artifacts (may contain secrets)
+codebase/
+
+__pycache__/
+*.pyc

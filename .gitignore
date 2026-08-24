@@ -1,0 +1,34 @@
+# Per-target hunts — separate git repos under projects/<name>/ (see projects/README.md)
+projects/**
+!projects/README.md
+!projects/_template/
+!projects/_template/**
+
+.venv/
+config/local.env
+.env
+.env.*
+
+__pycache__/
+*.pyc
+
+# Maintainer scratch (keep README)
+maintainer/temp/*
+!maintainer/temp/README.md
+!maintainer/temp/.gitignore
+
+# Git diagnostics
+git-diagnostics-*.zip
+
+# Portable share snapshots (./scripts/share.sh) — regeneratable
+BurpSuite-share.zip
+BurpSuite-share-*.zip
+
+# Windows loader build output
+scripts/setup/platforms/windows/loader/dist/
+
+# Loader keygen local prefs
+scripts/setup/platforms/windows/loader/.burp.config.ini
+
+# Local jars under platforms/staging/burp/
+scripts/setup/platforms/staging/burp/*.jar

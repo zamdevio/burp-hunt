@@ -1,0 +1,5 @@
+Manifest-Version: 1.0
+Can-Retransform-Classes: true
+Main-Class: com.burp.loader.KeygenForm
+Premain-Class: com.burp.loader.Loader
+Created-By: build.sh

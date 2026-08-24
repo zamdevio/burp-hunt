@@ -1,0 +1,8 @@
+# Bug hunt
+
+- First glance: that folder’s top-level `README.md` (URLs, auth, scripts, status)
+- Then: `docs/scope.md`, `docs/roadmap.md`, `config/policy.yml`, playbook `maintainer/agents/bughunt.md`, MCP `burpmcp.md` + `policy.md`
+- Script runs: `logs/<RUN_ID>/` — findings: `reports/` in the same project
+- Persist durable work via `maintainer/agents/git.md` (ask before commit)
+- Never commit `secrets.env`, `sessions/`, `codebase/`, or `logs/` run folders
+- Target specifics stay in the project README — do not invent per-project `.mdc` rules

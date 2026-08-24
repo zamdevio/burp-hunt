@@ -1,0 +1,14 @@
+---
+description: Burp MCP bridge usage from Cursor
+globs: core/bridge.py,core/mcp.sh,core/lib/**,.cursor/mcp.json,scripts/check.sh,scripts/test.sh,scripts/setup/**
+alwaysApply: false
+---
+
+# Burp MCP
+
+- Playbook: `maintainer/agents/burpmcp.md` — policy: `maintainer/agents/policy.md`
+- Chain: `.cursor/mcp.json` → `core/mcp.sh` → `core/bridge.py` → Burp SSE
+- Open `projects/<target>/` in Cursor (policy from cwd) or set `BURP_POLICY_PATH`
+- Verify: `./scripts/test.sh` before sending traffic
+- Auto-approve target hostnames in Burp
+- Call `GetMcpTools` before unfamiliar MCP tool calls

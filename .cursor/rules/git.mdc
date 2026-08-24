@@ -1,0 +1,9 @@
+# Git
+
+Playbook: `maintainer/agents/git.md`
+
+- Commit only when asked, or recommend a commit after durable work (reports, scripts, docs, rules)
+- Never commit `secrets.env`, tokens, cookies, `sessions/`, `codebase/`, or `logs/` run folders
+- Redact secrets in reports before committing
+- No force-push, no hook skips, no config edits
+- Goal: a fresh clone recovers important hunt files from git; junk and secrets stay out

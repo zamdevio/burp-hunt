@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Native macOS/Linux launcher — KeygenForm via burploader.jar
+set -euo pipefail
+cd "$(dirname "$0")"
+
+JAVA_BIN="${BURP_JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
+if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
+  if command -v java >/dev/null 2>&1; then
+    JAVA_BIN="$(command -v java)"
+  fi
+fi
+if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
+  if [[ -x "__JAVA_FALLBACK__" ]]; then
+    JAVA_BIN="__JAVA_FALLBACK__"
+  fi
+fi
+if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
+  echo "[ERR] java not found. Install JDK 21 or set JAVA_HOME / BURP_JAVA." >&2
+  exit 1
+fi
+
+if [[ ! -f burploader.jar ]]; then
+  echo "[ERR] burploader.jar missing — run ./scripts/setup/burp/main.sh" >&2
+  exit 1
+fi
+
+# Launch via KeygenForm (reads .burp.config.ini).
+exec "$JAVA_BIN" -jar burploader.jar

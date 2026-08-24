@@ -1,0 +1,32 @@
+---
+description: BurpSuite workspace layout — start here in every chat
+alwaysApply: true
+---
+
+# BurpSuite workspace
+
+Three layers — do not mix:
+
+| Path | Owns |
+|------|------|
+| Repo root (kit git) | MCP core (`core/`, `.cursor/mcp.json`, `scripts/`, `config/`), `maintainer/`, `projects/_template/` |
+| `maintainer/` | Meta: agents, systems, phases, shipped |
+| `projects/<name>/` | Full hunt — **its own git repo** (docs, scripts, tools, reports, logs, config); ignored by kit git |
+
+## Cold start
+
+1. Open `projects/<target>/README.md` — **source of truth** for that hunt (URLs, auth, scripts, status). No per-project Cursor rules.
+2. Then `docs/scope.md`, `docs/roadmap.md` (next work), and `reports/` under the same project.
+3. Playbooks: `maintainer/agents/` (`bughunt`, `develop`, `burpmcp`, `git`)
+4. Script runs → `projects/<target>/logs/<RUN_ID>/` (local; gitignored). Never commit `sessions/` or `codebase/`.
+
+List of targets: `projects/README.md`.
+
+Logging layout: `.cursor/rules/logging.mdc` and `maintainer/systems/projects/logging.md`.
+Hunt plans: each project’s `docs/roadmap.md` (not `maintainer/phases/`).
+
+## Portable share
+
+Rules + agents + each project README are enough for a new chat. Prefer those over long paste briefings.
+
+If the tree looks messy, recommend cleanup per `maintainer/agents/develop.md`.

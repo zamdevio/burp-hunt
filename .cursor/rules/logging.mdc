@@ -1,0 +1,48 @@
+---
+description: Project logs and reports — RUN_ID layout (all targets)
+alwaysApply: true
+---
+
+# Logging & reports
+
+Every project under `projects/<target>/` uses **in-repo logs** — no `/tmp/burp/`.
+
+## Layout
+
+```
+projects/<target>/
+├── logs/                       # local only (gitignored except README)
+│   └── YYYY-MM-DDTHHMMSSZ/     # one RUN_ID per script orchestration
+│       ├── manifest.json
+│       ├── *.log
+│       └── capture/            # raw bodies, JSON dumps
+├── reports/
+│   └── YYYY-MM-DD-<slug>.md    # agent findings — link run_id in frontmatter
+└── sessions/                   # gitignored (cookies, tokens)
+```
+
+## RUN_ID
+
+- Format: `YYYY-MM-DDTHHMMSSZ` (UTC)
+- Orchestrators create `RUN_ID` once and export `<PREFIX>_RUN_ID` + `<PREFIX>_LOG_DIR`
+- Sub-scripts reuse the parent `LOG_DIR` when set; otherwise create their own `RUN_ID`
+- Optional symlink: `logs/latest` → newest run
+
+## Git policy
+
+| Path | Track |
+|------|-------|
+| `reports/*.md` | yes (redact secrets) |
+| `logs/**` | **no** (regeneratable; keep locally) |
+| `logs/README.md` | yes |
+| `sessions/` | no |
+| `config/secrets.env` | no |
+| `codebase/` | no |
+
+## Reports
+
+Agent reports include YAML frontmatter with `run_id` and `logs:` path when a local script run backs the finding.
+
+Cleanup: `./scripts/clean.sh --project <target> --include-logs`
+
+Playbook: `maintainer/systems/projects/logging.md`

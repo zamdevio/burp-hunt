@@ -1,0 +1,13 @@
+---
+description: Repo development, scaffolding, and cleanup
+globs: maintainer/**
+alwaysApply: false
+---
+
+# Develop
+
+- Playbook: `maintainer/agents/develop.md`
+- New targets live only under `projects/<name>/`
+- Bridge / root scripts: also see rule `burpmcp` and `./scripts/check.sh` + `test.sh`
+- When the repo is messy, recommend cleanup (see develop.md) so portable shares stay clean
+- Git policy: `maintainer/agents/git.md`

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "burp": {
+      "command": "${workspaceFolder}/core/mcp.sh",
+      "args": []
+    }
+  }
+}

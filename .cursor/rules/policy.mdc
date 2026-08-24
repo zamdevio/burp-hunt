@@ -1,0 +1,14 @@
+---
+description: Project policy enforcement for hunts and Burp MCP
+globs: core/bridge.py,core/lib/policy.py,core/lib/policy_cli.py,projects/**/config/policy.yml,core/mcp.sh
+alwaysApply: false
+---
+
+# Policy
+
+- Playbook: `maintainer/agents/policy.md` — schema: `maintainer/systems/core/policy.md`
+- Machine contract: `projects/<target>/config/policy.yml` — human RoE: `docs/scope.md`
+- Work under `projects/<target>/` (or set `BURP_POLICY_PATH`) so MCP loads that policy
+- Destructive unlock: `BURP_ALLOW_DESTRUCTIVE=1` — mirrors script `--confirm-prod`
+- Do not bypass policy with raw curl when MCP blocked the same action
+- Audit: `projects/<target>/logs/burp-mcp/*.jsonl` (gitignored)

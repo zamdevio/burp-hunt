@@ -1,0 +1,40 @@
+@echo off
+setlocal EnableExtensions
+cd /d "%~dp0"
+
+set "JAVA_EXE="
+if defined BURP_JAVA if exist "%BURP_JAVA%" set "JAVA_EXE=%BURP_JAVA%"
+if not defined JAVA_EXE if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA_EXE=%JAVA_HOME%\bin\java.exe"
+if not defined JAVA_EXE if exist "__JAVA_FALLBACK__" set "JAVA_EXE=__JAVA_FALLBACK__"
+if not defined JAVA_EXE (
+  where java >nul 2>&1
+  if not errorlevel 1 for /f "delims=" %%J in ('where java') do (
+    set "JAVA_EXE=%%J"
+    goto :have_java
+  )
+)
+:have_java
+if not defined JAVA_EXE (
+  echo [ERR] java.exe not found. Install a JDK or set JAVA_HOME / BURP_JAVA.
+  exit /b 1
+)
+
+set "JAR=__JAR_BASE__"
+if not exist "%JAR%" (
+  for %%F in (burpsuite_pro*.jar burpsuite*.jar) do (
+    if exist "%%F" set "JAR=%%F" & goto :have_jar
+  )
+)
+:have_jar
+if not exist "%JAR%" (
+  echo [ERR] No burpsuite*.jar in %~dp0
+  exit /b 1
+)
+
+if not exist "burploader.jar" (
+  echo [ERR] burploader.jar missing in %~dp0 — run ./scripts/setup/burp/main.sh to install it
+  exit /b 1
+)
+
+REM Launch via KeygenForm (reads .burp.config.ini). Do not pass -javaagent directly.
+"%JAVA_EXE%" -jar burploader.jar
