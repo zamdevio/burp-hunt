@@ -42,3 +42,19 @@ Server id is usually `project-0-BurpSuite-burp`. Discover tools with `GetMcpTool
 | WSL TCP to gateway fails (NAT) | `./scripts/check.sh` (read-only classify) → `./scripts/setup/env.sh --fix-firewall` |
 | Policy blocked | [policy.md](./policy.md); check `config/policy.yml` |
 | 0 tools | Reload MCP; run `./scripts/setup/mcp.sh` |
+
+## Start Burp (project file)
+
+Use the Burp-home runners (not ad-hoc java one-liners when the runner exists):
+
+```bash
+/home/box/BurpSuite/burpsuite.sh --project-file Projects/cepatedge.burp
+# or absolute:
+/home/box/BurpSuite/burpsuite.sh -p /home/box/BurpSuite/Projects/cepatedge.burp
+```
+
+Windows/WSL: `burpsuite.bat --project-file Projects\cepatedge.burp` (hidden.vbs forwards args).
+
+Env default: `BURP_PROJECT_FILE=Projects/cepatedge.burp` in `config/local.env`.
+
+Do not disturb the private loader stack (`burploader.jar` / KeygenForm). After MCP listens on `9876`, restart the `burp` connector.
