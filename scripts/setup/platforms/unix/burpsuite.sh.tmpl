@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Native macOS/Linux launcher — KeygenForm via burploader.jar
+# Optional: --project-file PATH | -p PATH | BURP_PROJECT_FILE
+# Relative paths resolve against this Burp home (script dir). Absolute paths allowed.
 set -euo pipefail
-cd "$(dirname "$0")"
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
 
 JAVA_BIN="${BURP_JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
 if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
@@ -24,5 +27,57 @@ if [[ ! -f burploader.jar ]]; then
   exit 1
 fi
 
-# Launch via KeygenForm (reads .burp.config.ini).
-exec "$JAVA_BIN" -jar burploader.jar
+PROJECT_FILE="${BURP_PROJECT_FILE:-}"
+PASSTHRU=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --project-file|-p)
+      shift
+      if [[ $# -eq 0 ]]; then
+        echo "[ERR] --project-file needs a path (e.g. Projects/cepatedge.burp)" >&2
+        exit 1
+      fi
+      PROJECT_FILE=$1
+      ;;
+    --help|-h)
+      cat <<'HELP'
+burpsuite.sh — start Burp via burploader.jar
+
+Usage:
+  ./burpsuite.sh [--project-file|-p PATH] [extra args...]
+
+PATH:
+  Relative → resolved under this Burp home (script directory)
+  Absolute → used as-is (e.g. /home/box/BurpSuite/Projects/cepatedge.burp)
+
+Env:
+  BURP_PROJECT_FILE   default project if flag omitted
+  BURP_JAVA / JAVA_HOME
+HELP
+      exit 0
+      ;;
+    --)
+      shift
+      PASSTHRU+=("$@")
+      break
+      ;;
+    *)
+      PASSTHRU+=("$1")
+      ;;
+  esac
+  shift
+done
+
+LAUNCH=()
+if [[ -n "$PROJECT_FILE" ]]; then
+  case "$PROJECT_FILE" in
+    /*|[A-Za-z]:*) ;;
+    *) PROJECT_FILE="$ROOT/$PROJECT_FILE" ;;
+  esac
+  mkdir -p "$(dirname "$PROJECT_FILE")"
+  LAUNCH+=(--project-file "$PROJECT_FILE")
+fi
+
+# Launch via KeygenForm (reads .burp.config.ini). Forward project + passthrough args.
+exec "$JAVA_BIN" -jar burploader.jar "${LAUNCH[@]}" "${PASSTHRU[@]+"${PASSTHRU[@]}"}"

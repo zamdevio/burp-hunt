@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
 set "JAVA_EXE="
@@ -36,5 +36,48 @@ if not exist "burploader.jar" (
   exit /b 1
 )
 
-REM Launch via KeygenForm (reads .burp.config.ini). Do not pass -javaagent directly.
-"%JAVA_EXE%" -jar burploader.jar
+REM --project-file PATH | -p PATH | BURP_PROJECT_FILE
+REM Relative → Burp home (this dir). Absolute / X:\ as-is.
+set "PROJECT_FILE=%BURP_PROJECT_FILE%"
+set "EXTRA="
+
+:parse_args
+if "%~1"=="" goto :args_done
+if /I "%~1"=="--help" goto :show_help
+if /I "%~1"=="-h" goto :show_help
+if /I "%~1"=="--project-file" goto :take_project
+if /I "%~1"=="-p" goto :take_project
+set "EXTRA=!EXTRA! %1"
+shift
+goto :parse_args
+
+:take_project
+if "%~2"=="" (
+  echo [ERR] --project-file needs a path ^(e.g. Projects\cepatedge.burp^)
+  exit /b 1
+)
+set "PROJECT_FILE=%~2"
+shift
+shift
+goto :parse_args
+
+:show_help
+echo burpsuite.bat — start Burp via burploader.jar
+echo Usage: burpsuite.bat [--project-file^|-p PATH] [extra args...]
+echo Relative PATH resolves under this Burp home. Absolute paths allowed.
+echo Env: BURP_PROJECT_FILE
+exit /b 0
+
+:args_done
+if not defined PROJECT_FILE (
+  REM Launch via KeygenForm (reads .burp.config.ini). Do not pass -javaagent directly.
+  "%JAVA_EXE%" -jar burploader.jar!EXTRA!
+  exit /b %ERRORLEVEL%
+)
+
+echo.!PROJECT_FILE!| findstr /B /R /C:"[A-Za-z]:" /C:"\\" /C:"/" >nul
+if errorlevel 1 set "PROJECT_FILE=%~dp0!PROJECT_FILE!"
+for %%I in ("!PROJECT_FILE!") do if not exist "%%~dpI" mkdir "%%~dpI" >nul 2>&1
+
+"%JAVA_EXE%" -jar burploader.jar --project-file "!PROJECT_FILE!"!EXTRA!
+exit /b %ERRORLEVEL%
