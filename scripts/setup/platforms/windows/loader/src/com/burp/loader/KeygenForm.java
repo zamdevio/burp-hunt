@@ -67,6 +67,8 @@ public class KeygenForm {
     private static String LatestVersion;
     private static final String DownloadURL = "https://portswigger.net/burp/releases/download?product=desktop&type=Jar&version=";
     private static final String ConfigFileName = ".burp.config.ini";
+    /** Absolute path from -p/--project-file or BURPSUITE_PROJECT_FILE (loader-validated). */
+    private static String projectFilePath;
 
     public static BufferedReader execCommand(String[] stringArray) {
         try {
@@ -145,10 +147,15 @@ public class KeygenForm {
             arrayList.add("--add-opens=java.base/jdk.internal.org.objectweb.asm.Opcodes=ALL-UNNAMED");
         }
         if (n > 8) {
-            arrayList.add("-javaagent:" + string);
+            File agentJar = file.isDirectory() ? new File(file, "burploader.jar") : file;
+            arrayList.add("-javaagent:" + agentJar.getAbsolutePath());
             arrayList.add("-noverify");
             arrayList.add("-jar");
             arrayList.add(string3);
+            if (projectFilePath != null && !projectFilePath.isEmpty()) {
+                // PortSwigger docs use --project-file=PATH (skips project wizard)
+                arrayList.add("--project-file=" + projectFilePath);
+            }
             return arrayList.toArray(new String[0]);
         }
         return new String[]{"Not support Java 8, please use old version!"};
@@ -161,6 +168,15 @@ public class KeygenForm {
         }
         return stringBuilder.toString();
     }
+
+
+    /** Launch Burp with cwd = loader home; print the exact command for debugging. */
+    private static void startBurp() throws IOException {
+        String[] cmd = KeygenForm.GetCMD();
+        System.out.println("[OK] launch: " + KeygenForm.GetCMDStr(cmd));
+        new ProcessBuilder(cmd).directory(KeygenForm.getLoaderHomeDir()).start();
+    }
+
 
     private static boolean verifyFile(File file) {
         if (!file.exists() || file.isDirectory()) {
@@ -343,6 +359,57 @@ public class KeygenForm {
         }
     }
 
+
+    /**
+     * Resolve project file from CLI (-p / --project-file) or env
+     * (BURPSUITE_PROJECT_FILE, then BURP_PROJECT_FILE). Relative paths are
+     * under loader home. Missing file exits non-zero — single check for all platforms.
+     */
+    private static void configureProjectFile(String[] args) {
+        String raw = null;
+        if (args != null) {
+            int i = 0;
+            while (i < args.length) {
+                String a = args[i];
+                if ("--project-file".equals(a) || "-p".equals(a)) {
+                    if (i + 1 >= args.length) {
+                        System.err.println("[ERR] --project-file needs a path (e.g. Projects/cepatedge.burp)");
+                        System.exit(1);
+                    }
+                    raw = args[i + 1];
+                    i += 2;
+                    continue;
+                }
+                ++i;
+            }
+        }
+        if (raw == null || raw.isEmpty()) {
+            raw = System.getenv("BURPSUITE_PROJECT_FILE");
+        }
+        if (raw == null || raw.isEmpty()) {
+            raw = System.getenv("BURP_PROJECT_FILE");
+        }
+        if (raw == null || raw.isEmpty()) {
+            return;
+        }
+        File f = new File(raw);
+        if (!f.isAbsolute()) {
+            f = new File(KeygenForm.getLoaderHomeDir(), raw);
+        }
+        try {
+            f = f.getCanonicalFile();
+        }
+        catch (IOException iOException) {
+            f = f.getAbsoluteFile();
+        }
+        if (!f.isFile()) {
+            System.err.println("[ERR] Burp project file not found: " + f.getPath());
+            System.exit(1);
+        }
+        projectFilePath = f.getPath();
+        System.out.println("[OK] project-file: " + projectFilePath);
+    }
+
     private static File getLoaderHomeDir() {
         try {
             File file = new File(KeygenForm.class.getProtectionDomain().getCodeSource().getLocation().toURI().getPath());
@@ -479,7 +546,7 @@ public class KeygenForm {
                     );
                     if (choice == JOptionPane.YES_OPTION) {
                         try {
-                            new ProcessBuilder(KeygenForm.GetCMD()).start();
+                            KeygenForm.startBurp();
                         }
                         catch (IOException iOException) {
                             iOException.printStackTrace();
@@ -521,6 +588,7 @@ public class KeygenForm {
         catch (Exception exception) {
             // empty catch block
         }
+        KeygenForm.configureProjectFile(stringArray);
         if (KeygenForm.readProperty("auto_run") == null) {
             KeygenForm.setProperty("auto_run", "0");
             KeygenForm.setProperty("ignore", "0");
@@ -529,7 +597,7 @@ public class KeygenForm {
         String string = KeygenForm.GetCMDStr(stringArray2);
         if (KeygenForm.readProperty("auto_run").equals("1")) {
             try {
-                new ProcessBuilder(stringArray2).start();
+                KeygenForm.startBurp();
                 if (KeygenForm.readProperty("ignore").equals("1") || string.contains(KeygenForm.GetLatestVersion() + ".jar")) {
                     System.exit(0);
                 }
@@ -617,7 +685,7 @@ public class KeygenForm {
             public void mouseClicked(MouseEvent mouseEvent) {
                 super.mouseClicked(mouseEvent);
                 try {
-                    Runtime.getRuntime().exec(KeygenForm.GetCMD());
+                    KeygenForm.startBurp();
                 }
                 catch (IOException iOException) {
                     iOException.printStackTrace();
