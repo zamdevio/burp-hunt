@@ -36,9 +36,10 @@ if not exist "burploader.jar" (
   exit /b 1
 )
 
-REM --project-file PATH | -p PATH | BURP_PROJECT_FILE
-REM Relative → Burp home (this dir). Absolute / X:\ as-is.
-set "PROJECT_FILE=%BURP_PROJECT_FILE%"
+REM Project: --project-file|-p or BURPSUITE_PROJECT_FILE (BURP_PROJECT_FILE compat)
+REM Resolve + exists check are in burploader (same on every platform).
+if not defined BURPSUITE_PROJECT_FILE if defined BURP_PROJECT_FILE set "BURPSUITE_PROJECT_FILE=%BURP_PROJECT_FILE%"
+set "PROJECT_FILE=%BURPSUITE_PROJECT_FILE%"
 set "EXTRA="
 
 :parse_args
@@ -64,20 +65,16 @@ goto :parse_args
 :show_help
 echo burpsuite.bat — start Burp via burploader.jar
 echo Usage: burpsuite.bat [--project-file^|-p PATH] [extra args...]
-echo Relative PATH resolves under this Burp home. Absolute paths allowed.
-echo Env: BURP_PROJECT_FILE
+echo Env: BURPSUITE_PROJECT_FILE (BURP_PROJECT_FILE compat)
+echo Resolve + exists check: burploader
 exit /b 0
 
 :args_done
-if not defined PROJECT_FILE (
-  REM Launch via KeygenForm (reads .burp.config.ini). Do not pass -javaagent directly.
-  "%JAVA_EXE%" -jar burploader.jar!EXTRA!
+if defined PROJECT_FILE (
+  set "BURPSUITE_PROJECT_FILE=!PROJECT_FILE!"
+  "%JAVA_EXE%" -jar burploader.jar --project-file "!PROJECT_FILE!"!EXTRA!
   exit /b %ERRORLEVEL%
 )
 
-echo.!PROJECT_FILE!| findstr /B /R /C:"[A-Za-z]:" /C:"\\" /C:"/" >nul
-if errorlevel 1 set "PROJECT_FILE=%~dp0!PROJECT_FILE!"
-for %%I in ("!PROJECT_FILE!") do if not exist "%%~dpI" mkdir "%%~dpI" >nul 2>&1
-
-"%JAVA_EXE%" -jar burploader.jar --project-file "!PROJECT_FILE!"!EXTRA!
+"%JAVA_EXE%" -jar burploader.jar!EXTRA!
 exit /b %ERRORLEVEL%

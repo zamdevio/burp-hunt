@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
 # Native macOS/Linux launcher — KeygenForm via burploader.jar
-# Optional: --project-file PATH | -p PATH | BURP_PROJECT_FILE
-# Relative paths resolve against this Burp home (script dir). Absolute paths allowed.
+# Project: --project-file|-p PATH  or  BURPSUITE_PROJECT_FILE (BURP_PROJECT_FILE compat)
+# Resolve + exists check live in burploader (same on every platform).
+# Symlink-safe: ~/.local/bin/burp -> this file still finds Burp home.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+
+_src="${BASH_SOURCE[0]:-$0}"
+while [[ -L "$_src" ]]; do
+  _dir="$(cd -P "$(dirname "$_src")" && pwd)"
+  _link="$(readlink "$_src")"
+  if [[ "$_link" == /* ]]; then
+    _src="$_link"
+  else
+    _src="$_dir/$_link"
+  fi
+done
+ROOT="$(cd -P "$(dirname "$_src")" && pwd)"
 cd "$ROOT"
 
 JAVA_BIN="${BURP_JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
@@ -27,7 +39,7 @@ if [[ ! -f burploader.jar ]]; then
   exit 1
 fi
 
-PROJECT_FILE="${BURP_PROJECT_FILE:-}"
+PROJECT_FILE="${BURPSUITE_PROJECT_FILE:-${BURP_PROJECT_FILE:-}}"
 PASSTHRU=()
 
 while [[ $# -gt 0 ]]; do
@@ -46,13 +58,14 @@ burpsuite.sh — start Burp via burploader.jar
 
 Usage:
   ./burpsuite.sh [--project-file|-p PATH] [extra args...]
+  burp [...]   # if symlinked into PATH (e.g. ~/.local/bin/burp)
 
-PATH:
-  Relative → resolved under this Burp home (script directory)
-  Absolute → used as-is (e.g. /home/box/BurpSuite/Projects/cepatedge.burp)
+PATH (relative or absolute) is resolved and verified by burploader.
+Symlinks to this script are followed to Burp home.
 
-Env:
-  BURP_PROJECT_FILE   default project if flag omitted
+Env (first wins):
+  BURPSUITE_PROJECT_FILE
+  BURP_PROJECT_FILE          (compat alias)
   BURP_JAVA / JAVA_HOME
 HELP
       exit 0
@@ -71,13 +84,8 @@ done
 
 LAUNCH=()
 if [[ -n "$PROJECT_FILE" ]]; then
-  case "$PROJECT_FILE" in
-    /*|[A-Za-z]:*) ;;
-    *) PROJECT_FILE="$ROOT/$PROJECT_FILE" ;;
-  esac
-  mkdir -p "$(dirname "$PROJECT_FILE")"
+  export BURPSUITE_PROJECT_FILE="$PROJECT_FILE"
   LAUNCH+=(--project-file "$PROJECT_FILE")
 fi
 
-# Launch via KeygenForm (reads .burp.config.ini). Forward project + passthrough args.
 exec "$JAVA_BIN" -jar burploader.jar "${LAUNCH[@]}" "${PASSTHRU[@]+"${PASSTHRU[@]}"}"

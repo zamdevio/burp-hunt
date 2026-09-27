@@ -55,6 +55,6 @@ Use the Burp-home runners (not ad-hoc java one-liners when the runner exists):
 
 Windows/WSL: `burpsuite.bat --project-file Projects\cepatedge.burp` (hidden.vbs forwards args).
 
-Env default: `BURP_PROJECT_FILE=Projects/cepatedge.burp` in `config/local.env`.
+Env: `BURPSUITE_PROJECT_FILE` (compat `BURP_PROJECT_FILE`). Loader resolves + verifies the file exists before launching Burp.
 
 Do not disturb the private loader stack (`burploader.jar` / KeygenForm). After MCP listens on `9876`, restart the `burp` connector.

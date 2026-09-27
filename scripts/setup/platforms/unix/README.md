@@ -2,18 +2,20 @@
 
 | Path | Role |
 |------|------|
-| `burpsuite.sh.tmpl` | `java -jar burploader.jar` (+ optional `--project-file`) |
+| `burpsuite.sh.tmpl` | `java -jar burploader.jar` (+ project-file flags/env) |
 
 Written to `$HOME/BurpSuite/burpsuite.sh` (or `BURP_HOME`) by `burp/main.sh` when host is `macos` or `linux`.
 
 ## Project file
 
+Runners accept short/long flags and env; **burploader** resolves relative paths under Burp home and verifies the file exists (one check for all platforms).
+
 ```bash
 ./burpsuite.sh --project-file Projects/cepatedge.burp
 ./burpsuite.sh -p /home/box/BurpSuite/Projects/cepatedge.burp
-BURP_PROJECT_FILE=Projects/cepatedge.burp ./burpsuite.sh
+BURPSUITE_PROJECT_FILE=Projects/cepatedge.burp ./burpsuite.sh
 ```
 
-Relative paths resolve against Burp home (script directory). Absolute / drive-letter paths are used as-is. Burp creates the `.burp` file if missing.
+`BURP_PROJECT_FILE` remains a compat alias. Missing project file → loader exits with `[ERR]`.
 
-Loader sources still live under `../windows/loader/` (shared); build with local JDK 17–21.
+Loader sources live under `../windows/loader/` (shared); build with local JDK 17–21.
