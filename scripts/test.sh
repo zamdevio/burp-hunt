@@ -163,7 +163,7 @@ require_command awk
 
 heading "Burp Suite MCP end-to-end test"
 
-printf 'Windows host:     %s\n' "${WINDOWS_HOST:-not detected}"
+printf 'MCP host:         %s\n' "${WINDOWS_HOST:-not detected}"
 printf 'MCP port:         %s\n' "$PORT"
 printf 'Base URL:         %s\n' "$BASE_URL"
 printf 'HTTP Host header: %s\n' "$HOST_HEADER"
@@ -311,7 +311,7 @@ fi
 
 heading "Result"
 
-success "Burp Suite MCP is fully usable from WSL."
+success "Burp Suite MCP is fully usable."
 printf '\n'
 printf 'Verified:\n'
 printf '  - SSE transport connection\n'

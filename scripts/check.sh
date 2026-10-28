@@ -62,13 +62,33 @@ require_command() {
 }
 
 require_command curl
-require_command nc
 require_command grep
+
+# Dependency-free TCP probe: bash /dev/tcp under `timeout`; falls back to nc
+# with platform-correct flags, then curl as last resort.
+tcp_probe() {
+    local host=$1 port=$2 timeout=$3
+    if command -v timeout >/dev/null 2>&1 && [[ -n "$host" && "$port" =~ ^[0-9]+$ ]]; then
+        timeout "$timeout" bash -c "exec 3<>/dev/tcp/'$host'/'$port'" 2>/dev/null
+        return $?
+    fi
+    if command -v nc >/dev/null 2>&1; then
+        case "$(uname -s)" in
+            Darwin) nc -z -G "$timeout" "$host" "$port" 2>/dev/null ;;
+            MINGW*|MSYS*|CYGWIN*) nc -z "$host" "$port" 2>/dev/null ;;
+            *) nc -z -w "$timeout" "$host" "$port" 2>/dev/null ;;
+        esac
+        return $?
+    fi
+    curl --silent --output /dev/null --connect-timeout "$timeout" --max-time "$timeout" \
+        "http://${host}:${port}/" >/dev/null 2>&1
+    return $?
+}
 
 heading "Burp Suite MCP diagnostic"
 
 burp_kv "platform" "$(burp_host_platform)"
-burp_kv "Windows host" "${WINDOWS_HOST:-not detected}"
+burp_kv "MCP host" "${WINDOWS_HOST:-not detected}"
 burp_kv "MCP port" "$PORT"
 burp_kv "Network URL" "$MCP_URL"
 burp_kv "HTTP Host header" "$HOST_HEADER"
@@ -80,10 +100,10 @@ fi
 
 heading "1. TCP connectivity"
 
-if nc -z -w "$TIMEOUT" "$WINDOWS_HOST" "$PORT" 2>/dev/null; then
-    success "WSL can reach ${WINDOWS_HOST}:${PORT}."
+if tcp_probe "$WINDOWS_HOST" "$PORT" "$TIMEOUT"; then
+    success "Host can reach ${WINDOWS_HOST}:${PORT}."
 else
-    failure "WSL cannot reach ${WINDOWS_HOST}:${PORT}."
+    failure "Host cannot reach ${WINDOWS_HOST}:${PORT}."
     if burp_is_wsl; then
         # Read-only Windows diagnosis (no firewall mutation).
         burp_diagnose_mcp_tcp_failure || true
@@ -182,7 +202,7 @@ fi
 
 heading "Result"
 
-success "Burp Suite MCP is reachable from WSL."
+success "Burp Suite MCP is reachable."
 printf 'Upstream address: %s\n' "$MCP_URL"
 printf 'Required Host:    %s\n' "$HOST_HEADER"
 printf '\nUse core/mcp.sh via Cursor, or ./scripts/test.sh for a full MCP handshake.\n'
