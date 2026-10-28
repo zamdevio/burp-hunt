@@ -9,6 +9,10 @@ config/local.env
 .env
 .env.*
 
+# Burp runtime subdir when the repo IS the default Burp home (~/BurpSuite) —
+# jar/loader/runners land here instead of polluting the repo root (BURP_HOME_SUBDIR).
+/app/
+
 __pycache__/
 *.pyc
 

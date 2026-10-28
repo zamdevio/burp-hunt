@@ -31,6 +31,15 @@ SKIP_SHORTCUT=0
 SHORTCUT_NAME="Burp Suite Professional"
 CLI_BURP_HOME=""
 
+# When the default Burp home would land inside the repo itself (e.g. repo
+# cloned to ~/BurpSuite), runtime files go to a gitignored subdir instead of
+# polluting the repo tree. Name is env-overridable (BURP_HOME_SUBDIR=app).
+BURP_HOME_SUBDIR="${BURP_HOME_SUBDIR:-app}"
+# Internal override once the collision choice has been made (auto or prompted).
+BURP_HOME_CHOICE=""
+# Set when the resolved default home collided with the repo root.
+BURP_HOME_COLLIDES=0
+
 # Staged jar download — PortSwigger Desktop JAR (product=desktop&type=Jar).
 BURP_JAR_DOWNLOAD_URL="https://portswigger.net/burp/releases/download?product=desktop&type=Jar"
 BURP_JAR_RELEASES_API="https://portswigger.net/burp/releases/data?pageSize=15"

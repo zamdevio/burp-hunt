@@ -4,10 +4,17 @@
 
 do_install() {
   local plat runners_prompt
+  # Collision-aware home resolution (auto app/ with -y, prompt otherwise).
+  # Decided once, before discover(); --check never reaches here.
+  burp_resolve_home_choice || return 1
   discover || return 1
   print_inventory
   echo
   plat="${HOST_PLATFORM:-$(burp_host_platform)}"
+
+  # JDK 17–21 preflight for the loader build (before any big downloads).
+  burp_ensure_java_ok || return 1
+  echo
 
   if [[ ! -d "$WSL_HOME" ]]; then
     burp_info "Creating Burp home: $WSL_HOME"
@@ -108,6 +115,11 @@ do_install() {
       burp_info "Keeping existing burpsuite.sh (pass --force to overwrite)"
     fi
     write_icon || true
+    if [[ "$SKIP_SHORTCUT" -eq 0 ]]; then
+      write_desktop_launcher || burp_warn "Desktop entry step failed — runners are still in place"
+    else
+      burp_info "Skipped desktop entry (--skip-shortcut)"
+    fi
   fi
 
   persist_local_env || return 1

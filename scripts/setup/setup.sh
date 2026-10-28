@@ -178,7 +178,135 @@ if [[ "$SKIP_ENV" -eq 0 ]]; then
   fi
 fi
 
+# Major version from a java/javac binary (setup.sh-local; burp java helpers live
+# in the burp modules, not sourced here).
+_shell_java_major() {
+  local bin=$1 line
+  [[ -n "${bin:-}" && -x "${bin:-}" ]] || return 1
+  line="$("$bin" -version 2>&1 | head -n1)" || return 1
+  if [[ "$line" =~ version\ \"1\.([0-9]+) ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ "$line" =~ version\ \"([0-9]+) ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ "$line" =~ ^javac[[:space:]]+([0-9]+) ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  else
+    return 1
+  fi
+}
+
+# Final "what to do next" — per platform, with the actual resolved paths
+# (BURP_HOME, launcher, jar/loader, java, MCP host/port, python).
+print_final_summary() {
+  local plat root home home_fs home_disp java_bin javac_bin jmaj jcmaj
+  local jar_name launcher loader mcp_host mcp_port py
+  local -a jars=()
+  plat="$(burp_host_platform)"
+  root="$(burp_repo_root)"
+  burp_load_local_env
+
+  home="${BURP_HOME:-}"
+  if [[ -z "$home" ]]; then
+    if [[ "$plat" == "wsl" || "$plat" == "windows" ]]; then
+      home="${USERPROFILE:-C:/Users/you}\\BurpSuite"
+    else
+      home="${HOME}/BurpSuite"
+    fi
+  fi
+  home_fs="$home"
+  if [[ "$plat" == "wsl" && "$home" =~ ^([A-Za-z]):/(.*)$ ]]; then
+    home_fs="/mnt/${BASH_REMATCH[1],,}/${BASH_REMATCH[2]}"
+  fi
+  home_disp="$home"
+  if [[ "$home" =~ ^[A-Za-z]: ]]; then
+    home_disp="${home//\//\\}"
+  fi
+
+  shopt -s nullglob
+  jars=("$home_fs"/burpsuite*.jar)
+  shopt -u nullglob
+  [[ ${#jars[@]} -gt 0 ]] && jar_name="$(basename "${jars[0]}")"
+  [[ -f "$home_fs/burploader.jar" ]] && loader="present"
+  [[ -f "$home_fs/burpsuite.sh" || -f "$home_fs/burpsuite.bat" ]] && launcher="present"
+
+  # Shell environment java (what the launchers auto-detect at runtime)
+  java_bin="$(command -v java 2>/dev/null || true)"
+  javac_bin="$(command -v javac 2>/dev/null || true)"
+  jmaj="$(_shell_java_major "$java_bin" 2>/dev/null || true)"
+  jcmaj="$(_shell_java_major "$javac_bin" 2>/dev/null || true)"
+
+  mcp_host="${BURP_MCP_WINDOWS_HOST:-127.0.0.1}"
+  mcp_port="${BURP_MCP_PORT:-9876}"
+  py="$(burp_resolve_python 2>/dev/null || true)"
+  [[ -n "$py" ]] || py="${BURP_MCP_PYTHON:-$root/.venv/bin/python}"
+
+  echo
+  echo "──────────────────────────────────────────────────────────────"
+  burp_ok "Setup finished"
+  burp_info "What to do next (platform: $plat)"
+  echo
+  echo "  Runtime dir (BURP_HOME)  ${home_disp}"
+  echo "  Jar                      ${jar_name:-(none)}"
+  echo "  Loader (burploader.jar)  ${loader:-missing}"
+  echo "  Launcher                 ${launcher:+present}"
+  if ! burp_burp_on_windows; then
+    echo "  Java util (java/javac)   ${java_bin:-not found} / ${javac_bin:-not found}"
+  fi
+  echo
+
+  printf '  Java shell version: '
+  if [[ -n "$jmaj" ]]; then
+    printf 'java major %s, ' "$jmaj"
+  else
+    printf 'java not found, '
+  fi
+  if [[ -n "$jcmaj" ]]; then
+    printf 'javac major %s' "$jcmaj"
+  else
+    printf 'javac not found'
+  fi
+  if [[ "$jcmaj" == "21" ]]; then
+    printf '  → OK for loader build\n'
+  elif [[ "$jcmaj" =~ ^(17|18|19|20)$ ]]; then
+    printf '  → usable (JDK 21 recommended)\n'
+  else
+    printf '  → loader build needs JDK 17-21 (see setup/mise guidance) \n'
+  fi
+  echo
+
+  if ! burp_burp_on_windows; then
+    echo "  Run Burp on this host:"
+    if [[ -x "$home_fs/burpsuite.sh" ]]; then
+      printf '    cd %s && ./burpsuite.sh [--project-file|-p Projects/foo.burp]\n' "$home_fs"
+      printf '    (optionally: ln -sf %s/burpsuite.sh ~/.local/bin/burp)\n' "$home_fs"
+    else
+      printf '    Not wired yet — run: ./scripts/setup/burp/main.sh -y\n'
+    fi
+  else
+    echo "  Run Burp on Windows:"
+    printf '    %sburpsuite.bat      (or desktop shortcut “%s”)\n' "$home_disp" "${SHORTCUT_NAME:-Burp Suite Professional}"
+    if [[ "$plat" == "wsl" ]]; then
+      printf '    Loader JAR is built inside WSL (javac) and copied to %sburploader.jar\n' "$home_disp"
+    fi
+  fi
+  echo
+
+  printf '  MCP bridge: python %s\n' "${py:-(unknown)}"
+  if burp_burp_on_windows && [[ "$plat" == "wsl" ]]; then
+    echo "  Enable Burp MCP extension → Advanced → Server listen 0.0.0.0:$mcp_port"
+    echo "  Target from WSL: host $mcp_host:$mcp_port (mirrored=127.0.0.1, NAT=WSL gateway)"
+  else
+    echo "  Enable Burp MCP extension → listen 127.0.0.1:$mcp_port"
+  fi
+  echo "  Then verify + smoke test:"
+  printf '    %s/scripts/check.sh && %s/scripts/test.sh\n' "$root" "$root"
+  echo
+  echo "  Docs: ./scripts/help.sh"
+  echo "──────────────────────────────────────────────────────────────"
+}
+
 echo
 burp_ok "Setup finished"
+print_final_summary
 burp_info "Guide: ./scripts/help.sh"
 burp_info "Next (Burp running on Windows with MCP): ./scripts/check.sh && ./scripts/test.sh"

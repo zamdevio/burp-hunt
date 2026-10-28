@@ -9,6 +9,8 @@ source "$BURP_DIR/common.sh"
 source "$BURP_DIR/home.sh"
 # shellcheck source=jar.sh
 source "$BURP_DIR/jar.sh"
+# shellcheck source=java.sh
+source "$BURP_DIR/java.sh"
 # shellcheck source=verify.sh
 source "$BURP_DIR/verify.sh"
 # shellcheck source=loader.sh
@@ -33,6 +35,13 @@ Burp home (first match wins):
   1. --burp-home PATH
   2. BURP_HOME from config/local.env or environment
   3. %USERPROFILE%\BurpSuite  (via WSL → /mnt/c/Users/<you>/BurpSuite)
+  4. ~/BurpSuite              (native macOS / Linux)
+
+Collision guard: if the default home equals the repo dir (repo cloned to
+~/BurpSuite), runtime files go to <default>/$BURP_HOME_SUBDIR (default app/)
+instead of polluting the repo. -y auto-picks that; interactive asks. The
+chosen path is persisted to config/local.env as BURP_HOME. Explicit
+--burp-home / BURP_HOME is always respected (warned if it lands in the repo).
 
 Jar: PortSwigger Desktop download (product=desktop&type=Jar) → staging → home.
   --fetch-jar downloads into scripts/setup/platforms/staging/burp/ (gitignored).
@@ -64,12 +73,23 @@ Writes (under Burp home) from scripts/setup/platforms/{windows,unix}/ templates:
 
 Also sets BURP_HOME in config/local.env (Windows path with forward slashes).
 
+Collision guard (repo at the default ~/BurpSuite): `-y` auto-installs runtime
+files under `$BURP_HOME_SUBDIR` (default `app/`) and persists that as BURP_HOME;
+without `-y` it prompts. Set `BURP_HOME_SUBDIR` first if you want another name.
+
 Examples:
   ./scripts/setup/burp/main.sh --fetch-jar -y
   ./scripts/setup/burp/main.sh --fetch-jar --force -y
   ./scripts/setup/burp/main.sh --check
   ./scripts/setup/burp/main.sh --burp-home 'C:/Users/me/BurpSuite' -y
   ./scripts/setup/burp/main.sh --force -y   # rewire + upgrade jar to latest
+
+Launchers it writes (per platform):
+  macOS/Linux  Burp home/burpsuite.sh  — background run + process manager:
+                 ./burpsuite.sh [run|--gui|status|stop|restart|logs]
+               Desktop app entry also added (~/.local/share/applications/BurpSuite.desktop,
+                 silent launch via --gui; errors pop a dialog).
+  Windows      Burp home/burpsuite.bat  — start | status | stop (+ hidden-vbs shortcut)
 EOF
 }
 

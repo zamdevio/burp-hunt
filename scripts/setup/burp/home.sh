@@ -33,24 +33,158 @@ normalize_home_input() {
   fi
 }
 
-resolve_burp_home() {
-  local raw profile plat
+# Raw default Burp home candidate (display form): %USERPROFILE%\BurpSuite on
+# WSL/Windows, $HOME/BurpSuite on native macOS/Linux.
+_burp_default_home_raw() {
+  local plat profile
   plat="$(burp_host_platform)"
-  HOST_PLATFORM="$plat"
+  if [[ "$plat" == "wsl" || "$plat" == "windows" ]]; then
+    profile="$(burp_win_userprofile)" || {
+      burp_err "Cannot detect Windows USERPROFILE (need powershell.exe / WSL)"
+      return 1
+    }
+    printf '%s\\BurpSuite' "$profile"
+  else
+    printf '%s/BurpSuite' "${HOME}"
+  fi
+  return 0
+}
+
+# Normalize a raw home string (unix path, /mnt/..., or C:\...) to POSIX form,
+# resolving to the physical path when it exists (symlink-safe).
+_burp_home_raw_to_unix() {
+  local raw=$1 u
+  if [[ "$raw" =~ ^[A-Za-z]: ]]; then
+    u="$(burp_win_to_wsl "$raw")"
+  elif [[ "$raw" =~ ^/mnt/[a-zA-Z]/ ]]; then
+    u="$raw"
+  else
+    u="$raw"
+  fi
+  if [[ -d "$u" || -e "$u" ]]; then
+    (cd "$u" 2>/dev/null && pwd) || printf '%s' "$u"
+  else
+    printf '%s' "$u"
+  fi
+}
+
+# True if the POSIX home path is the repo root — runtime files (jar, loader,
+# runners, icon) would land directly in the tracked repo tree.
+burp_home_collides_repo() {
+  local home=$1 root=$2
+  [[ -n "$home" && -n "$root" ]] || return 1
+  [[ "${home%/}" == "${root%/}" ]]
+}
+
+# True if the POSIX home path is strictly inside the repo tree.
+burp_home_inside_repo() {
+  local home=$1 root=$2
+  [[ -n "$home" && -n "$root" ]] || return 1
+  home="${home%/}"; root="${root%/}"
+  [[ "$home" != "$root" && "$home" == "$root/"* ]]
+}
+
+# Offer the gitignored subdir fix when an explicit BURP_HOME collides (install
+# mode, interactive only). Sets BURP_HOME_CHOICE on accept.
+burp_home_offer_app() {
+  local offer="${ROOT%/}/${BURP_HOME_SUBDIR}"
+  if burp_confirm "Use ${offer} instead as BURP_HOME?"; then
+    BURP_HOME_CHOICE="$offer"
+    return 0
+  fi
+  return 1
+}
+
+# Decide where Burp runtime files go when the default home would collide with
+# the repo (e.g. repo cloned to ~/BurpSuite). Runs once in install mode before
+# discover(); --check stays read-only and never prompts.
+#   -y/--yes      → auto-use <default>/$BURP_HOME_SUBDIR (default: app/)
+#   interactive   → prompt (app/ recommended, repo root, custom path)
+#   no TTY, no -y → error with guidance
+burp_resolve_home_choice() {
+  local raw="" candidate_unix="" app_dir default_raw default_unix ans custom cu
+  [[ "$DO_CHECK" -eq 0 ]] || return 0
+  [[ -n "$BURP_HOME_CHOICE" ]] && return 0
 
   if [[ -n "$CLI_BURP_HOME" ]]; then
     raw="$CLI_BURP_HOME"
   elif [[ -n "${BURP_HOME:-}" ]]; then
     raw="$BURP_HOME"
-  elif [[ "$plat" == "wsl" || "$plat" == "windows" ]]; then
-    profile="$(burp_win_userprofile)" || {
-      burp_err "Cannot detect Windows USERPROFILE (need powershell.exe / WSL)"
-      return 1
-    }
-    raw="${profile}\\BurpSuite"
+  fi
+
+  if [[ -n "$raw" ]]; then
+    # Explicit --burp-home / BURP_HOME: always respected. Warn on collision.
+    candidate_unix="$(_burp_home_raw_to_unix "$raw" 2>/dev/null || printf '%s' "$raw")"
+    if burp_home_collides_repo "$candidate_unix" "$ROOT"; then
+      burp_warn "BURP_HOME ($raw) is the repo directory — runtime files would land in the repo itself"
+      burp_warn "Prefer BURP_HOME=${ROOT}/${BURP_HOME_SUBDIR} or a directory outside the repo"
+      # Offer the app/ fix when interactive; a decline keeps the explicit path.
+      if [[ -t 0 && "$ASSUME_YES" -eq 0 ]]; then
+        burp_home_offer_app || true
+      fi
+    elif burp_home_inside_repo "$candidate_unix" "$ROOT"; then
+      if [[ "$candidate_unix" != "${ROOT%/}/${BURP_HOME_SUBDIR}" ]]; then
+        burp_warn "BURP_HOME ($raw) is inside the repo tree — prefer ${ROOT}/${BURP_HOME_SUBDIR} or a dir outside the repo"
+      fi
+    fi
+    return 0
+  fi
+
+  # Implicit platform default; nothing to do unless it collides with the repo.
+  default_raw="$(_burp_default_home_raw)" || return 1
+  default_unix="$(_burp_home_raw_to_unix "$default_raw")" || return 1
+  burp_home_collides_repo "$default_unix" "$ROOT" || return 0
+  BURP_HOME_COLLIDES=1
+  app_dir="${default_unix%/}/${BURP_HOME_SUBDIR}"
+
+  if [[ "$ASSUME_YES" -eq 1 ]]; then
+    BURP_HOME_CHOICE="$app_dir"
+    burp_info "Default Burp home ($default_unix) is the repo dir → runtime files → ${BURP_HOME_CHOICE}"
+    return 0
+  fi
+  if [[ ! -t 0 ]]; then
+    burp_err "Default Burp home is the repo dir and no TTY — pass -y (auto ${BURP_HOME_SUBDIR}/) or set BURP_HOME/--burp-home"
+    return 1
+  fi
+
+  printf '\nBurp home would be the repo directory (%s) — runtime files (jar, loader,\n' "${default_unix%/}"
+  printf 'launcher, icon) would pollute the repo. Where should they go?\n'
+  while true; do
+    printf '  [1] %s   (recommended — outside the repo tree)\n' "$app_dir"
+    printf '  [2] %s     (inside the repo — not recommended)\n' "${default_unix%/}"
+    printf '  [3] custom path\n'
+    read -r -p "Choice [1/2/3]: " ans || return 1
+    case "$ans" in
+      ''|1) BURP_HOME_CHOICE="$app_dir"; return 0 ;;
+      2) BURP_HOME_CHOICE="${default_unix%/}"; return 0 ;;
+      3)
+        read -r -p "Burp home path: " custom || return 1
+        [[ -n "$custom" ]] || { burp_err "Empty path"; continue; }
+        cu="$(_burp_home_raw_to_unix "$custom" 2>/dev/null || printf '%s' "$custom")"
+        if burp_home_collides_repo "$cu" "$ROOT" || burp_home_inside_repo "$cu" "$ROOT"; then
+          burp_warn "Path is inside the repo — runtime files may land in tracked tree"
+        fi
+        BURP_HOME_CHOICE="$custom"
+        return 0
+        ;;
+      *) burp_err "Pick 1, 2, or 3" ;;
+    esac
+  done
+}
+
+resolve_burp_home() {
+  local raw plat
+  plat="$(burp_host_platform)"
+  HOST_PLATFORM="$plat"
+
+  if [[ -n "$BURP_HOME_CHOICE" ]]; then
+    raw="$BURP_HOME_CHOICE"
+  elif [[ -n "$CLI_BURP_HOME" ]]; then
+    raw="$CLI_BURP_HOME"
+  elif [[ -n "${BURP_HOME:-}" ]]; then
+    raw="$BURP_HOME"
   else
-    # Native macOS / Linux — Burp home on this host
-    raw="${HOME}/BurpSuite"
+    raw="$(_burp_default_home_raw)" || return 1
   fi
 
   if [[ "$plat" == "macos" || "$plat" == "linux" ]]; then

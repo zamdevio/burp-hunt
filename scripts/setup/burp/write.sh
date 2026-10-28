@@ -150,6 +150,74 @@ Write-Output \$lnk
   burp_ok "Desktop shortcut: ${SHORTCUT_NAME}.lnk → burpsuite-hidden.vbs"
 }
 
+# Write one .desktop file (target, launcher, icon). exe + GNOME trust flag.
+_burp_write_desktop_file() {
+  local target=$1 launcher=$2 icon=$3
+  cat >"$target" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Burp Suite Professional
+Comment=Start Burp Suite (runs in background; ./burpsuite.sh status to check)
+Exec=$launcher --gui
+Icon=$icon
+Terminal=false
+Categories=Development;Security;Network;
+StartupNotify=false
+EOF
+  chmod +x "$target"
+  # GNOME (Desktop Icons NG) requires explicit trust; harmless elsewhere.
+  if command -v gio >/dev/null 2>&1; then
+    gio set "$target" metadata::trusted true 2>/dev/null || true
+  fi
+}
+
+# Linux/macOS desktop entry → burpsuite.sh --gui (silent, errors pop a dialog).
+# Writes BOTH the app-menu entry (~/.local/share/applications) and the actual
+# Desktop folder (KDE/GNOME DING show files there as desktop icons).
+write_desktop_launcher() {
+  local appdir desktop_dir desktop launcher icon_png
+  launcher="$WSL_HOME/burpsuite.sh"
+  [[ -f "$launcher" ]] || {
+    burp_warn "No unix launcher at $launcher — skip desktop entry"
+    return 0
+  }
+
+  icon_png=""
+  if [[ -f "$WSL_HOME/icon.ico" ]]; then
+    icon_png="$WSL_HOME/icon.png"
+    if [[ ! -f "$icon_png" ]]; then
+      # IMv7 'magick' prefers ICO to PNG only when given a single frame.
+      if command -v magick >/dev/null 2>&1; then
+        magick "$WSL_HOME/icon.ico[-1]" -background none "PNG32:$icon_png" 2>/dev/null || rm -f "$icon_png"
+      elif command -v convert >/dev/null 2>&1; then
+        convert "$WSL_HOME/icon.ico[-1]" -background none "$icon_png" 2>/dev/null || rm -f "$icon_png"
+      fi
+      [[ -s "$icon_png" ]] || icon_png=""
+    fi
+  fi
+  local icon="${icon_png:-${WSL_HOME}/icon.ico}"
+
+  # 1) Application menu entry.
+  appdir="$HOME/.local/share/applications"
+  mkdir -p "$appdir"
+  desktop="$appdir/BurpSuite.desktop"
+  _burp_write_desktop_file "$desktop" "$launcher" "$icon"
+  burp_ok "App menu entry: $desktop"
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$appdir" 2>/dev/null || true
+  fi
+
+  # 2) Actual Desktop folder (KDE desktop icons / GNOME DING).
+  desktop_dir="$(xdg-user-dir DESKTOP 2>/dev/null || printf '%s/Desktop' "$HOME")"
+  if [[ -n "$desktop_dir" && "$desktop_dir" != "$HOME" && "$desktop_dir" != "$appdir" ]]; then
+    mkdir -p "$desktop_dir"
+    desktop="$desktop_dir/BurpSuite.desktop"
+    _burp_write_desktop_file "$desktop" "$launcher" "$icon"
+    burp_ok "Desktop icon: $desktop"
+  fi
+}
+
 persist_local_env() {
   local stored home_val
   if [[ ! -f "$LOCAL_ENV" ]]; then
