@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Native macOS/Linux launcher — KeygenForm via burploader.jar
-# Project: --project-file|-p PATH  or  BURPSUITE_PROJECT_FILE (BURP_PROJECT_FILE compat)
-# Resolve + exists check live in burploader (same on every platform).
+# Native macOS/Linux Burp launcher + lightweight process manager.
+# Runs KeygenForm (burploader.jar) in the background; that UI then launches
+# burpsuite_pro_*.jar with the same JDK.
+#   ./burpsuite.sh [run|start] [--new] [--gui] [--project-file|-p PATH] [extra...]
+#   ./burpsuite.sh status | stop | restart | logs [-f] | help
 # Symlink-safe: ~/.local/bin/burp -> this file still finds Burp home.
 set -euo pipefail
+
+# launch helper: java -jar burploader.jar (path resolved at runtime)
 
 _src="${BASH_SOURCE[0]:-$0}"
 while [[ -L "$_src" ]]; do
@@ -18,74 +22,306 @@ done
 ROOT="$(cd -P "$(dirname "$_src")" && pwd)"
 cd "$ROOT"
 
-JAVA_BIN="${BURP_JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"
-if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
-  if command -v java >/dev/null 2>&1; then
-    JAVA_BIN="$(command -v java)"
-  fi
-fi
-if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
-  if [[ -x "__JAVA_FALLBACK__" ]]; then
-    JAVA_BIN="__JAVA_FALLBACK__"
-  fi
-fi
-if [[ -z "${JAVA_BIN}" || ! -x "${JAVA_BIN}" ]]; then
-  echo "[ERR] java not found. Install JDK 21 or set JAVA_HOME / BURP_JAVA." >&2
-  exit 1
-fi
+PIDFILE="$ROOT/.burpsuite.pid"
+PIDSFILE="$ROOT/.burpsuite.pids"
+LOGFILE="$ROOT/.burpsuite.log"
 
-if [[ ! -f burploader.jar ]]; then
-  echo "[ERR] burploader.jar missing — run ./scripts/setup/burp/main.sh" >&2
-  exit 1
-fi
-
+CMD=""
+MULTI=0
+GUI=0
 PROJECT_FILE="${BURPSUITE_PROJECT_FILE:-${BURP_PROJECT_FILE:-}}"
-PASSTHRU=()
+EXTRA_ARGS=()
 
+# --- Java auto-detect -------------------------------------------------------
+# Find a JDK 17-21 to run the loader. Prefers 21; skips unsupported majors.
+_burp_java_major() {
+  local bin=$1 line
+  [[ -x "$bin" ]] || return 1
+  line="$("$bin" -version 2>&1 | head -n 1)" || return 1
+  if [[ "$line" =~ version\ \"1\.([0-9]+) ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ "$line" =~ version\ \"([0-9]+) ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  else
+    return 1
+  fi
+}
+
+_burp_java_cands=()
+_burp_java_add() {
+  [[ -n "$1" && -x "$1" ]] || return 0
+  local c
+  for c in "${_burp_java_cands[@]+"${_burp_java_cands[@]}"}"; do
+    [[ "$c" == "$1" ]] && return 0
+  done
+  _burp_java_cands+=("$1")
+}
+
+_resolve_java() {
+  local c mj score is_e e
+  _burp_java_cands=()
+  _burp_java_add "${BURP_JAVA:-}"
+  [[ -n "${JAVA_HOME:-}" ]] && _burp_java_add "$JAVA_HOME/bin/java"
+  if command -v java >/dev/null 2>&1; then
+    _burp_java_add "$(command -v java)"
+  fi
+  if command -v mise >/dev/null 2>&1; then
+    _burp_java_add "$(mise where java 2>/dev/null)/bin/java"
+    for c in "$HOME/.local/share/mise/installs/java/"*/bin/java; do _burp_java_add "$c"; done
+  fi
+  for c in \
+    /usr/lib/jvm/*/bin/java \
+    /usr/lib/jvm/*/*/bin/java \
+    /opt/java/*/bin/java \
+    /Library/Java/JavaVirtualMachines/*/Contents/Home/bin/java; do
+    _burp_java_add "$c"
+  done
+  if command -v update-alternatives >/dev/null 2>&1; then
+    if alts="$(update-alternatives --list java 2>/dev/null || true)" && [[ "$alts" == /* ]]; then
+      while read -r c; do _burp_java_add "$c"; done <<<"$alts"
+    fi
+  fi
+
+  _explicit=()
+  [[ -n "${BURP_JAVA:-}" ]] && _explicit+=("$BURP_JAVA")
+  [[ -n "${JAVA_HOME:-}" ]] && _explicit+=("$JAVA_HOME/bin/java")
+
+  JAVA_BIN=""
+  _score_win=0
+  for c in "${_burp_java_cands[@]+"${_burp_java_cands[@]}"}"; do
+    mj="$(_burp_java_major "$c" 2>/dev/null || true)"
+    [[ "$mj" =~ ^[0-9]+$ ]] || continue
+    (( mj >= 17 && mj <= 21 )) || continue
+    score=1
+    (( mj == 21 )) && score=100
+    is_e=0
+    for e in "${_explicit[@]+"${_explicit[@]}"}"; do [[ "$e" == "$c" ]] && is_e=1; done
+    (( is_e == 1 )) && score=$((score + 1000))
+    if (( score > _score_win )); then JAVA_BIN="$c"; _score_win=$score; fi
+  done
+  [[ -n "$JAVA_BIN" ]]
+}
+
+# --- UI / error helpers ------------------------------------------------------
+_dialog_error() {
+  local msg=$1
+  if command -v zenity >/dev/null 2>&1; then
+    zenity --error --width=480 --title="Burp Suite" --text="$msg" 2>/dev/null || true
+    return 0
+  fi
+  if command -v kdialog >/dev/null 2>&1; then
+    kdialog --error "$msg" 2>/dev/null || true
+    return 0
+  fi
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send "Burp Suite" "$msg" 2>/dev/null || true
+    return 0
+  fi
+  if command -v xmessage >/dev/null 2>&1; then
+    xmessage -center "$msg" 2>/dev/null || true
+    return 0
+  fi
+  echo "[ERR] $msg" >&2
+}
+
+_fail() {
+  local msg=$1
+  echo "[ERR] $msg" >>"$LOGFILE" 2>/dev/null || true
+  echo "[ERR] $msg" >&2
+  if (( GUI )); then _dialog_error "$msg"; fi
+  exit 1
+}
+
+# --- process helpers ---------------------------------------------------------
+_pid_alive() {
+  local p=$1
+  [[ "$p" =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$p" 2>/dev/null
+}
+
+_tracked_pids() {
+  cat "$PIDFILE" "$PIDSFILE" 2>/dev/null | tr -d '[:space:]' | grep -E '^[0-9]+$' | sort -un
+}
+
+_pid_age() {
+  local p=$1 s
+  s="$(ps -o etimes= -p "$p" 2>/dev/null | tr -d ' ' || true)"
+  [[ -n "$s" ]] || s="$(ps -o etime= -p "$p" 2>/dev/null | tr -d ' ' || true)"
+  printf '%s' "$s"
+}
+
+_burp_child_pids() {
+  pgrep -f 'burpsuite_.*\.jar' 2>/dev/null || true
+}
+
+_status() {
+  local p any=0 burp child
+  echo "Burp status (home: $ROOT)"
+  while read -r p; do
+    if _pid_alive "$p"; then
+      any=1
+      echo "  loader   PID $p   running ($(_pid_age "$p") up)"
+    fi
+  done < <(_tracked_pids)
+  for child in $(_burp_child_pids); do
+    if _pid_alive "$child"; then
+      any=1
+      echo "  burp     PID $child   running ($(_pid_age "$child") up)"
+    fi
+  done
+  if (( any == 0 )); then
+    echo "  not running"
+  fi
+  echo "  log: $LOGFILE"
+}
+
+_stop() {
+  local p any=0
+  for p in $(_tracked_pids); do
+    if _pid_alive "$p"; then
+      any=1
+      echo "stopping loader PID $p"
+      kill "$p" 2>/dev/null || true
+    fi
+  done
+  if pgrep -f 'burpsuite_.*\.jar' >/dev/null 2>&1; then
+    any=1
+    pkill -f 'burpsuite_.*\.jar' 2>/dev/null || true
+    echo "stopped Burp JVM(s)"
+  fi
+  local p2
+  for p2 in $(_tracked_pids); do
+    if _pid_alive "$p2"; then
+      kill -9 "$p2" 2>/dev/null || true
+    fi
+  done
+  rm -f "$PIDFILE" "$PIDSFILE"
+  if (( any )); then
+    echo "Burp stopped"
+  else
+    echo "Burp was not running"
+  fi
+}
+
+_logs() {
+  if [[ ! -f "$LOGFILE" ]]; then
+    echo "no log yet — start Burp first ($LOGFILE)"
+    return 0
+  fi
+  local follow=0 a
+  for a in "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}"; do
+    [[ "$a" == "-f" || "$a" == "--follow" ]] && follow=1
+  done
+  if (( follow )); then
+    tail -n 50 -f "$LOGFILE" || true
+  else
+    tail -n 100 "$LOGFILE" || true
+  fi
+}
+
+# --- actions -----------------------------------------------------------------
+_run() {
+  if ! _resolve_java; then
+    _fail "No supported JDK 17-21 found — install Temurin/OpenJDK 21 or set JAVA_HOME / BURP_JAVA."
+  fi
+  [[ -f "$ROOT/burploader.jar" ]] || _fail "burploader.jar missing in $ROOT — run ./scripts/setup/burp/main.sh"
+
+  if (( MULTI == 0 )); then
+    local p
+    while read -r p; do
+      if _pid_alive "$p"; then
+        echo "Already running (PID $p) — use --new to start another, or 'stop' first."
+        _status
+        return 0
+      fi
+    done < <(cat "$PIDFILE" 2>/dev/null || true)
+  fi
+
+  local load_args=()
+  if [[ -n "$PROJECT_FILE" ]]; then
+    export BURPSUITE_PROJECT_FILE="$PROJECT_FILE"
+    load_args+=(--project-file "$PROJECT_FILE")
+  fi
+  export BURP_JAVA="$JAVA_BIN"
+
+  nohup "$JAVA_BIN" -jar "$ROOT/burploader.jar" "${load_args[@]+"${load_args[@]}"}" \
+    "${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"}" >>"$LOGFILE" 2>&1 &
+  local pid=$!
+  printf '%s\n' "$pid" >>"$PIDFILE"
+  printf '%s\n' "$pid" >>"$PIDSFILE"
+  echo "Burp loader started (PID $pid) — logs: $LOGFILE"
+}
+
+_usage() {
+  cat <<'EOF'
+burpsuite.sh — start/manage Burp Suite (KeygenForm via burploader.jar)
+
+Usage:
+  ./burpsuite.sh [run|start] [--new] [--gui] [--project-file|-p PATH] [extra...]
+  ./burpsuite.sh status
+  ./burpsuite.sh stop
+  ./burpsuite.sh restart
+  ./burpsuite.sh logs [-f]
+  ./burpsuite.sh help
+
+Commands:
+  run (default)   Start KeygenForm in the background. Single instance unless
+                  --new is given (multiple instances are then tracked too).
+  --gui           Used by the desktop launcher: on error, pop a GUI dialog
+                  instead of relying on a terminal.
+  status          Show managed loader PID(s), Burp JVM PID(s), uptime, log path.
+  stop            Stop the loader PID(s) and the Burp JVM(s) they spawned.
+  restart         stop, then run.
+  logs            Tail .burpsuite.log in Burp home (logs -f to follow).
+  --project-file/-p PATH   Project file (relative or absolute; verified by burploader).
+
+Java auto-detect (JDK 17-21; prefers 21):
+  BURP_JAVA > JAVA_HOME > PATH java > mise > system JDKs > update-alternatives
+Unsupported majors (e.g. 25) are skipped when a supported JDK exists.
+
+Env (first wins): BURPSUITE_PROJECT_FILE, BURP_PROJECT_FILE, BURP_JAVA, JAVA_HOME
+Runtime files in Burp home: .burpsuite.pid .burpsuite.pids .burpsuite.log
+EOF
+}
+
+# --- CLI parse ----------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    run|start) CMD="run" ;;
+    stop|kill) CMD="stop" ;;
+    restart) CMD="restart" ;;
+    status) CMD="status" ;;
+    logs|log) CMD="logs" ;;
+    --new|-n) MULTI=1 ;;
+    --gui) GUI=1 ;;
     --project-file|-p)
       shift
       if [[ $# -eq 0 ]]; then
         echo "[ERR] --project-file needs a path (e.g. Projects/cepatedge.burp)" >&2
-        exit 1
+        exit 2
       fi
       PROJECT_FILE=$1
       ;;
-    --help|-h)
-      cat <<'HELP'
-burpsuite.sh — start Burp via burploader.jar
-
-Usage:
-  ./burpsuite.sh [--project-file|-p PATH] [extra args...]
-  burp [...]   # if symlinked into PATH (e.g. ~/.local/bin/burp)
-
-PATH (relative or absolute) is resolved and verified by burploader.
-Symlinks to this script are followed to Burp home.
-
-Env (first wins):
-  BURPSUITE_PROJECT_FILE
-  BURP_PROJECT_FILE          (compat alias)
-  BURP_JAVA / JAVA_HOME
-HELP
-      exit 0
-      ;;
-    --)
-      shift
-      PASSTHRU+=("$@")
+    --help|-h|help) CMD="help" ;;
+    --) shift
+      EXTRA_ARGS+=("$@")
       break
       ;;
     *)
-      PASSTHRU+=("$1")
+      [[ -z "$CMD" ]] && CMD="run"
+      EXTRA_ARGS+=("$1")
       ;;
   esac
   shift
 done
 
-LAUNCH=()
-if [[ -n "$PROJECT_FILE" ]]; then
-  export BURPSUITE_PROJECT_FILE="$PROJECT_FILE"
-  LAUNCH+=(--project-file "$PROJECT_FILE")
-fi
-
-exec "$JAVA_BIN" -jar burploader.jar "${LAUNCH[@]}" "${PASSTHRU[@]+"${PASSTHRU[@]}"}"
+case "$CMD" in
+  ""|run) _run ;;
+  status) _status ;;
+  stop) _stop ;;
+  restart) _stop; _run ;;
+  logs) _logs ;;
+  help) _usage ;;
+  *) _usage ;;
+esac
+exit 0

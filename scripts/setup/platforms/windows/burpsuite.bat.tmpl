@@ -2,20 +2,73 @@
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 
+REM --- command mode ----------------------------------------------------------
+REM burpsuite.bat [start|status|stop|restart] — manage the loader + Burp JVMs.
+if /I "%~1"=="status" goto :cmd_status
+if /I "%~1"=="stop" goto :cmd_stop
+if /I "%~1"=="kill" goto :cmd_stop
+if /I "%~1"=="restart" call :cmd_stop
+
+REM --- Java auto-detect -----------------------------------------------------
+REM Find a JDK 17-21 to run the loader (prefers 21). Searches: BURP_JAVA,
+REM JAVA_HOME, the JDK known at install time, PATH java, then Program Files
+REM (Eclipse Adoptium / Java / Microsoft). Skips unsupported majors (e.g. 25)
+REM when a supported one exists.
+set "JAVA_PREFERRED="
+set "JAVA_USABLE="
+
+:try_java
+if not exist "%~1" exit /b 0
+set "CAND=%~1"
+set "VLINE="
+for /f "delims=" %%L in ('"%~1" -version 2^>^&1 ^| findstr /R /C:"version"') do (
+  set "VLINE=%%L"
+)
+if not defined VLINE exit /b 0
+set "VLINE=!VLINE:*version =!"
+set "VLINE=!VLINE:"=!"
+set "JMAJOR="
+for /f "tokens=1 delims=." %%M in ("!VLINE!") do set "JMAJOR=%%M"
+if "!JMAJOR!"=="1" for /f "tokens=2 delims=." %%M in ("!VLINE!") do set "JMAJOR=%%M"
+set "JMAJOR=!JMAJOR: =!"
+if not defined JMAJOR exit /b 0
+set "_JNUM="
+set /a _JNUM=!JMAJOR! 2>nul
+if not defined _JNUM exit /b 0
+if !_JNUM! GEQ 17 if !_JNUM! LEQ 21 (
+  if !_JNUM!==21 set "JAVA_PREFERRED=!CAND!"
+  if not defined JAVA_USABLE set "JAVA_USABLE=!CAND!"
+)
+exit /b 0
+
+call :try_java "%BURP_JAVA%"
+call :try_java "%JAVA_HOME%\bin\java.exe"
+set "JAVA_EXPLICIT="
+if defined JAVA_PREFERRED set "JAVA_EXPLICIT=!JAVA_PREFERRED!"
+if not defined JAVA_EXPLICIT if defined JAVA_USABLE set "JAVA_EXPLICIT=!JAVA_USABLE!"
+call :try_java "__JAVA_FALLBACK__"
+where java >nul 2>&1
+if not errorlevel 1 for /f "delims=" %%J in ('where java') do call :try_java "%%J"
+
 set "JAVA_EXE="
-if defined BURP_JAVA if exist "%BURP_JAVA%" set "JAVA_EXE=%BURP_JAVA%"
-if not defined JAVA_EXE if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVA_EXE=%JAVA_HOME%\bin\java.exe"
-if not defined JAVA_EXE if exist "__JAVA_FALLBACK__" set "JAVA_EXE=__JAVA_FALLBACK__"
+if defined JAVA_EXPLICIT set "JAVA_EXE=!JAVA_EXPLICIT!"
+if not defined JAVA_EXE if defined JAVA_PREFERRED set "JAVA_EXE=!JAVA_PREFERRED!"
+if not defined JAVA_EXE if defined JAVA_USABLE set "JAVA_EXE=!JAVA_USABLE!"
+
+REM Best-effort scan of common JDK install roots (version-aware, prefers 21).
 if not defined JAVA_EXE (
-  where java >nul 2>&1
-  if not errorlevel 1 for /f "delims=" %%J in ('where java') do (
-    set "JAVA_EXE=%%J"
-    goto :have_java
+  for /d %%R in ("%ProgramFiles%\Eclipse Adoptium" "%ProgramFiles%\Java" "%ProgramFiles%\Microsoft" "%ProgramFiles(x86)%\Eclipse Adoptium" "%ProgramFiles(x86)%\Java") do (
+    if exist "%%R" for /d %%S in ("%%R\*") do (
+      if exist "%%S\bin\java.exe" call :try_java "%%S\bin\java.exe"
+    )
   )
 )
-:have_java
+if defined JAVA_EXPLICIT set "JAVA_EXE=!JAVA_EXPLICIT!"
+if not defined JAVA_EXE if defined JAVA_PREFERRED set "JAVA_EXE=!JAVA_PREFERRED!"
+if not defined JAVA_EXE if defined JAVA_USABLE set "JAVA_EXE=!JAVA_USABLE!"
+
 if not defined JAVA_EXE (
-  echo [ERR] java.exe not found. Install a JDK or set JAVA_HOME / BURP_JAVA.
+  echo [ERR] No supported JDK 17-21 found. Install Temurin 21 or set JAVA_HOME / BURP_JAVA.
   exit /b 1
 )
 
@@ -66,10 +119,12 @@ goto :parse_args
 echo burpsuite.bat — start Burp via burploader.jar
 echo Usage: burpsuite.bat [--project-file^|-p PATH] [extra args...]
 echo Env: BURPSUITE_PROJECT_FILE (BURP_PROJECT_FILE compat)
+echo Java auto-detect: BURP_JAVA ^> JAVA_HOME ^> PATH ^> Temurin/Program Files (17-21, prefers 21)
 echo Resolve + exists check: burploader
 exit /b 0
 
 :args_done
+if defined JAVA_EXE set "BURP_JAVA=!JAVA_EXE!"
 if defined PROJECT_FILE (
   set "BURPSUITE_PROJECT_FILE=!PROJECT_FILE!"
   "%JAVA_EXE%" -jar burploader.jar --project-file "!PROJECT_FILE!"!EXTRA!
@@ -78,3 +133,13 @@ if defined PROJECT_FILE (
 
 "%JAVA_EXE%" -jar burploader.jar!EXTRA!
 exit /b %ERRORLEVEL%
+
+:cmd_status
+REM Print loader + Burp JVM PIDs (if any).
+powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'java*' -and $_.CommandLine -match 'burploader\.jar|burpsuite_.+\.jar' }; if ($p) { $p | ForEach-Object { 'java PID {0}: {1}' -f $_.ProcessId, $_.CommandLine } } else { 'Burp is not running' }"
+exit /b 0
+
+:cmd_stop
+REM Stop the loader + any Burp JVM started from this folder.
+powershell -NoProfile -Command "$p = Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'java*' -and $_.CommandLine -match 'burploader\.jar|burpsuite_.+\.jar' }; if ($p) { $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; 'Stopped: ' + @($p).Count + ' process(es)' } else { 'Burp is not running' }"
+exit /b 0

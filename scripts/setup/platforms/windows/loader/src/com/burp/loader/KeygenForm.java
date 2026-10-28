@@ -51,6 +51,8 @@ import javax.swing.event.DocumentListener;
 
 public class KeygenForm {
     private static final String Version = "v1.14";
+    /** Last successfully resolved Java path — avoids repeating lookup/verify logs. */
+    private static String cachedJavaPath = null;
     private static JFrame frame;
     private static JButton btn_run;
     private static JTextField text_cmd;
@@ -203,28 +205,48 @@ public class KeygenForm {
     }
 
     private static String getJavaPath() {
+        if (cachedJavaPath != null) return cachedJavaPath;
+        // Explicit java from the launcher (unix/windows) or user env — full path.
+        String envJava = System.getenv("BURP_JAVA");
+        if (envJava != null && !envJava.isEmpty()) {
+            String check = KeygenForm.verifyPath(envJava);
+            if (check != null) return cachedJavaPath = check;
+        }
         File file = new File(KeygenForm.class.getProtectionDomain().getCodeSource().getLocation().getPath());
-        String[] stringArray = new String[]{file.getParent() + File.separator + "bin", file.getParent() + File.separator + "jre" + File.separator + "bin", file.getParent() + File.separator + "jdk" + File.separator + "bin", System.getProperty("java.home") + File.separator + "bin"};
+        String loaderDir = file.isDirectory() ? file.getPath() : file.getParent();
+        ArrayList<String> candidateDirs = new ArrayList<String>();
+        candidateDirs.add(loaderDir + File.separator + "bin");
+        candidateDirs.add(loaderDir + File.separator + "jre" + File.separator + "bin");
+        candidateDirs.add(loaderDir + File.separator + "jdk" + File.separator + "bin");
+        // The JVM running this loader. Try the RAW path first: URLDecoder would
+        // turn '+' into a space, breaking installs like
+        // ~/.local/share/mise/installs/java/21.0.13+9.0.LTS.
+        candidateDirs.add(System.getProperty("java.home") + File.separator + "bin");
         String string = null;
-        for (String string2 : stringArray) {
+        for (String string2 : candidateDirs) {
+            string = KeygenForm.verifyPath(string2 + File.separator + "java");
+            if (string != null) return cachedJavaPath = string;
+            // Windows / URL-escaped install dirs: decode only when the raw path missed.
             try {
-                string2 = URLDecoder.decode(string2, "utf-8");
+                String decoded = URLDecoder.decode(string2, "utf-8");
+                if (!decoded.equals(string2)) {
+                    string = KeygenForm.verifyPath(decoded + File.separator + "java");
+                    if (string != null) return cachedJavaPath = string;
+                }
             }
             catch (Exception exception) {
-                // empty catch block
+                // keep scanning
             }
-            string = KeygenForm.verifyPath(string2 + File.separator + "java");
-            if (string != null) break;
             try {
                 DirectoryStream<Path> directoryStream = Files.newDirectoryStream(Paths.get(string2, new String[0]), "java[0-9]{1,2}");
                 for (Path path : directoryStream) {
                     if (Files.isDirectory(path, new LinkOption[0]) || !Files.isExecutable(path)) continue;
-                    return path.toString();
+                    return cachedJavaPath = path.toString();
                 }
                 directoryStream = Files.newDirectoryStream(Paths.get(string2, new String[0]), "java[0-9]{1,2}\\.exe");
                 for (Path path : directoryStream) {
                     if (Files.isDirectory(path, new LinkOption[0]) || !Files.isExecutable(path)) continue;
-                    return path.toString();
+                    return cachedJavaPath = path.toString();
                 }
             }
             catch (IOException iOException) {
