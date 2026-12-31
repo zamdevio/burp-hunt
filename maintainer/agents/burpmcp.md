@@ -48,12 +48,12 @@ Server id is usually `project-0-BurpSuite-burp`. Discover tools with `GetMcpTool
 Use the Burp-home runners (not ad-hoc java one-liners when the runner exists):
 
 ```bash
-/home/box/BurpSuite/burpsuite.sh --project-file Projects/cepatedge.burp
+/path/to/BurpSuite/burpsuite.sh --project-file Projects/example.burp
 # or absolute:
-/home/box/BurpSuite/burpsuite.sh -p /home/box/BurpSuite/Projects/cepatedge.burp
+/path/to/BurpSuite/burpsuite.sh -p /path/to/BurpSuite/Projects/example.burp
 ```
 
-Windows/WSL: `burpsuite.bat --project-file Projects\cepatedge.burp` (hidden.vbs forwards args).
+Windows/WSL: `burpsuite.bat --project-file Projects\example.burp` (hidden.vbs forwards args).
 
 Env: `BURPSUITE_PROJECT_FILE` (compat `BURP_PROJECT_FILE`). Loader resolves + verifies the file exists before launching Burp.
 

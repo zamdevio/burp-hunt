@@ -24,6 +24,9 @@ maintainer/temp/*
 # Git diagnostics
 git-diagnostics-*.zip
 
+# Local git bundles
+*.bundle
+
 # Portable share snapshots (./scripts/share.sh) — regeneratable
 BurpSuite-share.zip
 BurpSuite-share-*.zip

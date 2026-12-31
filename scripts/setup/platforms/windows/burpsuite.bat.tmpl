@@ -107,7 +107,7 @@ goto :parse_args
 
 :take_project
 if "%~2"=="" (
-  echo [ERR] --project-file needs a path ^(e.g. Projects\cepatedge.burp^)
+  echo [ERR] --project-file needs a path ^(e.g. Projects\example.burp^)
   exit /b 1
 )
 set "PROJECT_FILE=%~2"

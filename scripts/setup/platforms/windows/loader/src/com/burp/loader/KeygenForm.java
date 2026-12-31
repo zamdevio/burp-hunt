@@ -395,7 +395,7 @@ public class KeygenForm {
                 String a = args[i];
                 if ("--project-file".equals(a) || "-p".equals(a)) {
                     if (i + 1 >= args.length) {
-                        System.err.println("[ERR] --project-file needs a path (e.g. Projects/cepatedge.burp)");
+                        System.err.println("[ERR] --project-file needs a path (e.g. Projects/example.burp)");
                         System.exit(1);
                     }
                     raw = args[i + 1];

@@ -297,7 +297,7 @@ while [[ $# -gt 0 ]]; do
     --project-file|-p)
       shift
       if [[ $# -eq 0 ]]; then
-        echo "[ERR] --project-file needs a path (e.g. Projects/cepatedge.burp)" >&2
+        echo "[ERR] --project-file needs a path (e.g. Projects/example.burp)" >&2
         exit 2
       fi
       PROJECT_FILE=$1

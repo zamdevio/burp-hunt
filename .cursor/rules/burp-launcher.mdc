@@ -1,6 +1,6 @@
 ---
 description: Burp home launcher + project-file conventions (leave private loader stack alone)
-globs: scripts/setup/platforms/**,scripts/setup/burp/**,/home/box/BurpSuite/**
+globs: scripts/setup/platforms/**,scripts/setup/burp/**
 alwaysApply: false
 ---
 
@@ -9,6 +9,6 @@ alwaysApply: false
 - Start via Burp-home runners: `burpsuite.sh` / `burpsuite.bat`.
 - Project: `-p` / `--project-file` / `BURPSUITE_PROJECT_FILE` (compat `BURP_PROJECT_FILE`).
 - **burploader** resolves relative paths and requires the `.burp` file to exist (one check for all platforms).
-- Default hunt project: `Projects/cepatedge.burp`.
+- Default hunt project: `Projects/example.burp` (your own `.burp` project file).
 - Do not remove/replace/lecture about the private loader stack mid-hunt; only change it when the user asks.
 - After MCP listens on `127.0.0.1:9876`, reload the `burp` connector. Verify with `./scripts/test.sh` when needed.

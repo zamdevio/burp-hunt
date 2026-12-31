@@ -1,6 +1,21 @@
-# Burp Suite MCP (WSL + Cursor)
+# Burp Suite MCP — WSL + Cursor kit
 
-Project-local setup for using the [PortSwigger Burp MCP extension](https://portswigger.net/bappstore/9952290f04ed4f628e624d0aa9dccebc) from Cursor on WSL while Burp runs on Windows.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Platform: WSL/Windows/macOS/Linux](https://img.shields.io/badge/Platform-WSL%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#)
+
+Project-local setup for driving the [PortSwigger Burp Suite MCP extension](https://portswigger.net/bappstore/9952290f04ed4f628e624d0aa9dccebc) from Cursor (and other MCP hosts) while Burp runs on Windows — including the WSL/Windows networking, firewall, and Burp-launcher glue that makes it actually work.
+
+> **Authorized use only.** This kit is for security testing you are authorized to perform. It also ships an optional Burp loader/keygen for running Burp Suite Professional locally — use it only where you hold a valid license or are otherwise permitted. You are responsible for complying with PortSwigger's terms and applicable law.
+
+## Features
+
+- **MCP bridge** (`core/bridge.py`) — stdio ↔ Burp's SSE MCP, with a per-hunt **policy engine** that gates destructive HTTP.
+- **One-command setup** — env detection, `.venv`, MCP client config for Cursor/Codex/Claude/Windsurf, and Burp-home runners.
+- **WSL-friendly networking** — probes mirrored vs. NAT, writes the right TCP-connect host, and ships a scoped Windows Firewall repair.
+- **Burp launcher** — fetches/installs the Desktop JAR, builds `burploader.jar`, writes platform runners + desktop shortcut, and verifies.
+- **Per-target workspaces** — `projects/<target>/` with scope, policy, scripts, reports; hunts stay in their own git repos.
+- **Portable by design** — no hardcoded clone paths or usernames; verified by `scripts/verify-portable.sh`.
 
 ## Quick start
 
@@ -14,55 +29,49 @@ Project-local setup for using the [PortSwigger Burp MCP extension](https://ports
 
 Reload MCP in **Settings → Tools & MCP** after setup.
 
-Policy loads from `projects/<target>/config/policy.yml` when that folder is the Cursor cwd (optional `BURP_POLICY_PATH`). There is no `BURP_PROJECT` env pin.
+## Prerequisites
 
-`setup.sh` writes `config/local.env` with a probed MCP **TCP connect** host and port. Under **mirrored** WSL that is usually `127.0.0.1` when reachable; under classic **NAT** it is the WSL gateway IP when localhost is unreachable. HTTP Host/Origin always stay `127.0.0.1:port`. Burp Suite runs on Windows with the official MCP extension.
+1. **Burp Suite** with the MCP extension enabled (host set to `0.0.0.0`).
+2. Burp MCP reachable from your environment (`127.0.0.1` if mirrored/reachable, else the WSL gateway — check with `./scripts/setup/env.sh --check`).
+3. **Python 3.10+** (the repo creates `.venv` via setup).
 
-NAT may need a scoped Windows Firewall allow (owned rule `BurpSuite-MCP-WSL`, `LocalAddress=Any`). WSL helpers live under `scripts/setup/wsl/` (shim: `scripts/setup/mcp-firewall.sh`). Diagnose/repair:
+## How it works
+
+```
+Cursor ─stdio─► core/mcp.sh ─► core/bridge.py ─SSE─► Burp MCP (Windows) ─► Burp
+                                      │
+                                      └─ policy engine (projects/<target>/config/policy.yml)
+```
+
+- Policy loads from `projects/<target>/config/policy.yml` when that folder is the Cursor cwd (optional `BURP_POLICY_PATH`). There is **no** `BURP_PROJECT` env pin.
+- `setup.sh` writes `config/local.env` with a probed MCP **TCP connect** host/port. Under mirrored WSL that is usually `127.0.0.1`; under classic NAT it is the WSL gateway IP. HTTP Host/Origin always stay `127.0.0.1:port`.
+
+### NAT / firewall
+
+NAT may need a scoped Windows Firewall allow (owned rule `BurpSuite-MCP-WSL`, `LocalAddress=Any`). Helpers live under `scripts/setup/wsl/` (shim: `scripts/setup/mcp-firewall.sh`):
 
 ```bash
 ./scripts/setup/wsl/mcp-firewall.sh --diagnose
 ./scripts/setup/env.sh --fix-firewall
 ```
 
-**You** must: install/enable Burp’s MCP extension and set server host to **`0.0.0.0`**. To edit Advanced → Server later, **disable** the extension first, change host/port, then re-enable.
+**You** must install/enable Burp's MCP extension and set the server host to `0.0.0.0`. To edit **Advanced → Server** later, disable the extension first, change host/port, then re-enable. Switching to mirrored networking is only an optional alternative, not the default fix.
 
-Do not treat switching to mirrored networking as the default fix; it is only an optional alternative.
+### Burp home (Windows)
 
-Windows Burp home (default `%USERPROFILE%\BurpSuite`, or `--burp-home` / `BURP_HOME`): `./scripts/setup/burp/main.sh -y` fetches the latest Desktop JAR from PortSwigger into staging if needed, copies it into Burp home, builds/copies `burploader.jar`, writes runners + desktop shortcut, and verifies. Upgrade with `--force -y`. Prune old staged jars with `./scripts/clean.sh --include-staging` (keeps newest). Manual drop under `scripts/setup/platforms/staging/burp/` or Burp home still works. Use forward slashes: `BURP_HOME=C:/Users/you/BurpSuite`.
+Default `%USERPROFILE%\BurpSuite` (override with `--burp-home` / `BURP_HOME`):
 
-Share a portable copy (core + `projects/_template`, no private hunts): `./scripts/share.sh --help`.
-
-Platform packs: `scripts/setup/platforms/{windows,unix,staging}` — one `burp/` orchestrator for WSL, Windows, macOS, and Linux.
-
-## Layout
-
-```
-BurpSuite/
-├── .cursor/mcp.json     # ${workspaceFolder}/core/mcp.sh
-├── core/                # bridge, policy, MCP entry
-├── config/              # local.env.example
-├── requirements.txt
-├── scripts/setup/       # env, python, mcp, WSL net/firewall, burp/
-├── maintainer/          # systems, agents, shipped
-└── projects/<target>/   # per-target hunts
+```bash
+./scripts/setup/burp/main.sh -y          # fetch latest Desktop JAR, build loader, write runners + shortcut, verify
+./scripts/setup/burp/main.sh --force -y   # upgrade
+./scripts/clean.sh --include-staging      # prune old staged jars (keeps newest)
 ```
 
-See [maintainer/systems/core/layout.md](maintainer/systems/core/layout.md).
-
-## Security testing projects
-
-[projects/README.md](./projects/README.md) — layout + `_template`. Local hunt inventory: [projects/ACTIVE.md](./projects/ACTIVE.md) (not packed by `share.sh`).
-
-Maintainer docs: [maintainer/README.md](./maintainer/README.md)
-
-## Prerequisites
-
-1. Burp Suite with MCP extension enabled
-2. Burp MCP reachable from WSL (`127.0.0.1` if mirrored/reachable, else gateway — `./scripts/setup/env.sh --check`). Burp MCP host **`0.0.0.0`**. NAT firewall: `./scripts/setup/wsl/mcp-firewall.sh --diagnose`
-3. Python 3.10+ (repo creates `.venv` via setup)
+Manual drop under `scripts/setup/platforms/staging/burp/` or the Burp home still works. Use forward slashes: `BURP_HOME=C:/Users/you/BurpSuite`.
 
 ## Cursor MCP config
+
+`.cursor/mcp.json` (already in repo):
 
 ```json
 {
@@ -75,58 +84,69 @@ Maintainer docs: [maintainer/README.md](./maintainer/README.md)
 }
 ```
 
-Or run `./scripts/setup/mcp.sh` interactively, or `./scripts/setup/mcp.sh --all -y` for all detected targets.
+Or run `./scripts/setup/mcp.sh` interactively, or `./scripts/setup/mcp.sh --all -y` for all detected targets. List targets: `./scripts/setup/mcp.sh --list` (Cursor, Codex, Claude, Windsurf, …).
 
-Detect targets: `./scripts/setup/mcp.sh --list` (Cursor, Codex, Claude, Windsurf, …).
-
-## Environment
+## Environment variables
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `BURP_MCP_PYTHON` | `.venv/bin/python` | Override Python for MCP bridge |
+| `BURP_MCP_PYTHON` | `.venv/bin/python` | Override Python for the MCP bridge |
 | `BURP_MCP_WINDOWS_HOST` | probed (`127.0.0.1` or gateway) | **TCP connect** host from WSL (not HTTP Host) |
 | `BURP_MCP_PORT` | `9876` | MCP port |
 | `BURP_ALLOW_DESTRUCTIVE` | unset | Unlock destructive HTTP in policy |
 | `BURP_LOG_DEBUG` | unset | `1` → verbose setup/firewall traces |
+| `BURP_HOME` | `%USERPROFILE%\BurpSuite` | Windows Burp install dir |
+| `BURP_POLICY_PATH` | unset | Override policy file location |
 
 Generate overrides: `./scripts/setup/env.sh --write -y` (or copy `config/local.env.example` → `config/local.env`). Verify: `./scripts/setup/env.sh --check`.
 
-**Policy** is per hunt: `projects/<target>/config/policy.yml`. Scripts pass `--project-root`; the MCP bridge picks it up from cwd under `projects/<target>/`. No need to pin a project name in `local.env`.
+## Layout
+
+```
+BurpSuite/
+├── .cursor/mcp.json     # ${workspaceFolder}/core/mcp.sh
+├── core/                # bridge, policy, MCP entry
+├── config/              # local.env.example
+├── requirements.txt
+├── scripts/             # setup, verify, share, clean
+├── maintainer/          # systems, agents, shipped docs
+└── projects/<target>/   # per-target hunts (separate git repos)
+```
+
+See [maintainer/systems/core/layout.md](maintainer/systems/core/layout.md).
+
+## Security testing projects
+
+[projects/README.md](./projects/README.md) — layout + `_template`. Local hunt inventory: `projects/ACTIVE.md` (gitignored, never packed).
+
+Start a new hunt:
+
+```bash
+cp -a projects/_template projects/<target>
+cd projects/<target> && git init
+```
+
+Open `projects/<target>/` in Cursor so MCP loads that folder's `policy.yml`.
+
+## Sharing a portable copy
+
+```bash
+./scripts/share.sh --help
+./scripts/share.sh                 # core + _template only (no private hunts)
+./scripts/share.sh --project NAME  # include one hunt (skips sessions/logs/secrets)
+```
 
 ## Portability
 
 This repo has **no hardcoded clone path or username**. All scripts discover the repo root via marker files (`requirements.txt`, `core/mcp.sh`, `core/bridge.py`).
 
-- **Cursor (repo):** `${workspaceFolder}/core/mcp.sh` — moves with the workspace
-- **Codex / Claude / user configs:** absolute path to `core/mcp.sh` — re-run after moving the repo:
+- **Cursor (repo):** `${workspaceFolder}/core/mcp.sh` — moves with the workspace.
+- Verify: `./scripts/verify-portable.sh`.
 
-```bash
-./scripts/setup/mcp.sh --all -y
-```
+## Maintainer docs
 
-Verify before sharing or committing infra changes:
+[maintainer/README.md](./maintainer/README.md) — systems, agents, phases, shipped work.
 
-```bash
-./scripts/verify-portable.sh
-./scripts/smoke.sh
-```
+## License
 
-## Verify
-
-```bash
-./scripts/check.sh
-./scripts/test.sh
-./scripts/policy_test.sh
-./scripts/smoke.sh
-./scripts/clean.sh --dry-run
-./scripts/clean.sh --include-codebase --include-captures --dry-run
-./scripts/setup/mcp.sh --list   # IDE/CLI MCP targets (Codex, Cursor, …)
-```
-
-## Troubleshooting
-
-| Symptom | Fix |
-|---------|-----|
-| Streamable HTTP error | Use `command` mode with `core/mcp.sh` |
-| No Python | `./scripts/setup/python.sh` |
-| 0 tools | Reload MCP; confirm `./scripts/test.sh` |
+[MIT](./LICENSE) — see `LICENSE`. Security tooling provided as-is; you are responsible for authorized use.
