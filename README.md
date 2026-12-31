@@ -1,10 +1,10 @@
-# Burp Suite MCP — WSL + Cursor kit
+# Burp Suite MCP kit
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Platform: WSL/Windows/macOS/Linux](https://img.shields.io/badge/Platform-WSL%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#)
 
-Project-local setup for driving the [PortSwigger Burp Suite MCP extension](https://portswigger.net/bappstore/9952290f04ed4f628e624d0aa9dccebc) from Cursor (and other MCP hosts) while Burp runs on Windows — including the WSL/Windows networking, firewall, and Burp-launcher glue that makes it actually work.
+Project-local setup for driving a [Burp Suite MCP server](https://portswigger.net/bappstore/9952290f04ed4f628e624d0aa9dccebc) from any MCP client (Cursor, Claude Code/Desktop, Codex, Windsurf, …) while Burp runs on Windows — including the WSL/Windows networking, firewall, and Burp-launcher glue that makes it actually work. Works with PortSwigger's official MCP extension or the maintained fork [zamdevio/burp-mcp](https://github.com/zamdevio/burp-mcp).
 
 > **Authorized use only.** This kit is for security testing you are authorized to perform. It also ships an optional Burp loader/keygen for running Burp Suite Professional locally — use it only where you hold a valid license or are otherwise permitted. You are responsible for complying with PortSwigger's terms and applicable law.
 
@@ -69,9 +69,9 @@ Default `%USERPROFILE%\BurpSuite` (override with `--burp-home` / `BURP_HOME`):
 
 Manual drop under `scripts/setup/platforms/staging/burp/` or the Burp home still works. Use forward slashes: `BURP_HOME=C:/Users/you/BurpSuite`.
 
-## Cursor MCP config
+## MCP client config
 
-`.cursor/mcp.json` (already in repo):
+`.cursor/mcp.json` (Cursor; other clients use the same `core/mcp.sh` command):
 
 ```json
 {
@@ -128,6 +128,17 @@ cd projects/<target> && git init
 
 Open `projects/<target>/` in Cursor so MCP loads that folder's `policy.yml`.
 
+## Burp launcher (patched Burp Suite)
+
+This kit ships an optional **Burp Suite Professional launcher** under `scripts/setup/platforms/windows/loader/` (`burploader.jar` + `KeygenForm`). It fetches the official Desktop JAR from PortSwigger, then launches it through a local javaagent/keygen so you can run Burp Pro without a license server. In other words, it is a **patched/cracked Burp**.
+
+- Use it only where you hold a valid license or are otherwise permitted to run Burp Suite Professional.
+- You are responsible for complying with PortSwigger's terms and applicable law.
+- The loader is built locally (JDK 17–21); build output (`dist/`) is gitignored.
+- `scripts/setup/burp/main.sh` wires runners (`burpsuite.sh`/`burpsuite.bat`) + a desktop shortcut around it.
+
+If you only have Burp Community Edition, skip the launcher and point `BURP_HOME` at your existing install.
+
 ## Sharing a portable copy
 
 ```bash
@@ -146,6 +157,11 @@ This repo has **no hardcoded clone path or username**. All scripts discover the 
 ## Maintainer docs
 
 [maintainer/README.md](./maintainer/README.md) — systems, agents, phases, shipped work.
+
+## Related projects
+
+- [zamdevio/burp-mcp](https://github.com/zamdevio/burp-mcp) — maintained fork of PortSwigger's MCP server extension with deeper Repeater control. Works as the in-Burp MCP endpoint this kit connects to (optional; the official extension works too).
+- [PortSwigger/mcp-server](https://github.com/PortSwigger/mcp-server) — upstream Burp MCP extension.
 
 ## License
 
